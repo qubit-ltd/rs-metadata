@@ -78,6 +78,61 @@ mod time_values {
             assert!(wrong_schema.validate(&Metadata::new().with("date", date)).is_err());
         }
     }
+
+    #[cfg(feature = "json")]
+    #[test]
+    fn test_temporal_v1_wire_round_trips_through_metadata() {
+        let date = Date::from_calendar_date(2024, Month::February, 29).unwrap();
+        let time = Time::from_hms_nano(12, 34, 56, 120_000_000).unwrap();
+        let datetime = PrimitiveDateTime::new(date, time);
+        let instant = UtcDateTime::from_unix_timestamp(1_709_210_096).unwrap();
+        let metadata = Metadata::new()
+            .with("date", date)
+            .with("time", time)
+            .with("datetime", datetime)
+            .with("instant", instant);
+
+        let expected = r#"{"version":1,"values":{"date":{"scalar":{"date":"2024-02-29"}},"datetime":{"scalar":{"datetime":"2024-02-29T12:34:56.12"}},"instant":{"scalar":{"instant":"2024-02-29T12:34:56Z"}},"time":{"scalar":{"time":"12:34:56.12"}}}}"#;
+        let encoded = metadata.to_json_vec().unwrap();
+        assert_eq!(encoded, expected.as_bytes());
+        assert_eq!(serde_json::to_vec(&metadata).unwrap(), encoded);
+        let decoded = Metadata::decode_json_slice(&encoded).unwrap();
+        assert_eq!(decoded, metadata);
+
+        let mut writer = Vec::new();
+        metadata.to_json_writer(&mut writer).unwrap();
+        assert_eq!(writer, encoded);
+    }
+
+    #[cfg(feature = "filter")]
+    #[test]
+    fn test_temporal_payloads_cover_filter_comparisons_and_sets() {
+        use qubit_metadata::FilterExpression;
+        use qubit_metadata::MetadataFilter;
+
+        let date = Date::from_calendar_date(2024, Month::February, 29).unwrap();
+        let expressions = [
+            FilterExpression::builder().eq("date", date).build().unwrap(),
+            FilterExpression::builder().ne("date", date).build().unwrap(),
+            FilterExpression::builder().lt("date", date).build().unwrap(),
+            FilterExpression::builder().le("date", date).build().unwrap(),
+            FilterExpression::builder().gt("date", date).build().unwrap(),
+            FilterExpression::builder().ge("date", date).build().unwrap(),
+            FilterExpression::builder().in_set("date", [date]).build().unwrap(),
+            FilterExpression::builder().not_in_set("date", [date]).build().unwrap(),
+        ];
+
+        for expression in expressions {
+            let filter = MetadataFilter::builder().expression(expression).build().unwrap();
+            let encoded = filter.to_json_vec().unwrap();
+            assert_eq!(serde_json::to_vec(&filter).unwrap(), encoded);
+            assert_eq!(MetadataFilter::decode_json_slice(&encoded).unwrap(), filter);
+            let mut writer = Vec::new();
+            filter.to_json_writer(&mut writer).unwrap();
+            assert_eq!(writer, encoded);
+            assert!(std::str::from_utf8(&encoded).unwrap().contains("2024-02-29"));
+        }
+    }
 }
 
 #[cfg(not(feature = "time"))]
