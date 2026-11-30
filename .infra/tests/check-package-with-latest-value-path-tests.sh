@@ -61,9 +61,12 @@ PYCODE
 
 archive="$tmp_dir/qubit-metadata-0.7.0.crate"
 make_archive "$archive"
+value_path="$tmp_dir/registered-rs-value"
+mkdir -p "$value_path"
+printf '[package]\nname = "qubit-value"\nversion = "0.13.1"\n' > "$value_path/Cargo.toml"
 export PATH="$fake_bin:$PATH"
 export FAKE_CARGO_LOG="$tmp_dir/cargo.log"
-"$project_root/.infra/check-package-with-latest-value-path.sh" "$archive"
+"$project_root/.infra/check-package-with-latest-value-path.sh" "$archive" "$value_path"
 [[ $(wc -l < "$FAKE_CARGO_LOG") -eq 5 ]] || { echo "expected metadata plus four Cargo test commands" >&2; exit 1; }
 awk -F '\t' '
     $1 !~ /\/unpacked\/qubit-metadata-0.7.0$/ { exit 1 }
@@ -73,7 +76,7 @@ awk -F '\t' '
 ' "$FAKE_CARGO_LOG" || { echo "Cargo invocation was not isolated or lacked the qubit-value path patch" >&2; exit 1; }
 
 rm -f "$FAKE_CARGO_LOG" "$FAKE_CARGO_LOG.count"
-if FAKE_CARGO_FAIL_ON=2 "$project_root/.infra/check-package-with-latest-value-path.sh" "$archive"; then
+if FAKE_CARGO_FAIL_ON=2 "$project_root/.infra/check-package-with-latest-value-path.sh" "$archive" "$value_path"; then
     echo "expected Cargo failure to propagate" >&2
     exit 1
 else
@@ -85,13 +88,13 @@ fi
 multi_root="$tmp_dir/multi-root.crate"
 make_archive "$multi_root" two
 rm -f "$FAKE_CARGO_LOG" "$FAKE_CARGO_LOG.count"
-if "$project_root/.infra/check-package-with-latest-value-path.sh" "$multi_root"; then
+if "$project_root/.infra/check-package-with-latest-value-path.sh" "$multi_root" "$value_path"; then
     echo "expected multi-root archive to be rejected" >&2
     exit 1
 fi
 [[ ! -e "$FAKE_CARGO_LOG" ]] || { echo "Cargo ran for invalid archive" >&2; exit 1; }
 
-if "$project_root/.infra/check-package-with-latest-value-path.sh" relative.crate >/dev/null 2>&1; then
+if "$project_root/.infra/check-package-with-latest-value-path.sh" relative.crate "$value_path" >/dev/null 2>&1; then
     echo "expected relative archive path to be rejected" >&2
     exit 1
 fi

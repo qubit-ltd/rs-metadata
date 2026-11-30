@@ -54,6 +54,15 @@ def fenced_block(document: str, marker: str, language: str) -> str:
 
 def execute(package_root: pathlib.Path, cargo_args: list[str], run=subprocess.run) -> None:
     """Generate and run every independent consumer under a temporary directory."""
+    sibling_overrides = []
+    for crate in ("rs-datatype", "rs-value"):
+        sibling = package_root.parent / crate
+        if (sibling / "Cargo.toml").is_file():
+            dependency = crate.removeprefix("rs-")
+            package_name = f"qubit-{dependency}"
+            sibling_overrides.extend(
+                ["--config", f'patch.crates-io.{package_name}.path="{sibling.resolve()}"']
+            )
     with tempfile.TemporaryDirectory(prefix="metadata-guide-consumers-") as temporary:
         environment = os.environ.copy()
         environment.setdefault("CARGO_TARGET_DIR", str(pathlib.Path(temporary) / "target"))
@@ -85,6 +94,7 @@ def execute(package_root: pathlib.Path, cargo_args: list[str], run=subprocess.ru
                     *cargo_args,
                     "--config",
                     f'patch.crates-io.qubit-metadata.path="{package_root}"',
+                    *sibling_overrides,
                     "run",
                     "--manifest-path",
                     str(consumer / "Cargo.toml"),

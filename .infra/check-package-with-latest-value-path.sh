@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -ne 1 || "$1" != /* || ! -f "$1" ]]; then
-    echo "usage: $0 <absolute-path-to-crate-archive>" >&2
+if [[ $# -ne 2 || "$1" != /* || ! -f "$1" || "$2" != /* || ! -f "$2/Cargo.toml" ]]; then
+    echo "usage: $0 <absolute-path-to-crate-archive> <absolute-path-to-qubit-value>" >&2
     exit 2
 fi
 
 archive=$(cd "$(dirname "$1")" && printf '%s/%s\n' "$PWD" "$(basename "$1")")
+latest_value_path=$(cd "$2" && pwd -P)
 python_cmd=${RS_INFRA_PYTHON:-python3}
 command -v "$python_cmd" >/dev/null 2>&1 || {
     echo "error: Python 3.12 or later is required to safely extract the package" >&2
@@ -21,18 +22,6 @@ cargo_bin=$(command -v cargo) || {
     exit 2
 }
 project_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
-git_dir=$(git -C "$project_root" rev-parse --path-format=absolute --git-dir)
-git_common_dir=$(git -C "$project_root" rev-parse --path-format=absolute --git-common-dir)
-if [[ "$git_dir" != "$git_common_dir" ]]; then
-    main_checkout=$(dirname "$git_common_dir")
-else
-    main_checkout=$project_root
-fi
-latest_value_path=$(cd "$main_checkout/../rs-value" && pwd -P)
-[[ -f "$latest_value_path/Cargo.toml" ]] || {
-    echo "error: latest qubit-value path dependency is unavailable at $latest_value_path" >&2
-    exit 2
-}
 
 tmp_dir=$(mktemp -d)
 trap 'rm -rf -- "$tmp_dir"' EXIT

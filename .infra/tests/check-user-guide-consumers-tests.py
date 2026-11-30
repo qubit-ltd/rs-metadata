@@ -3,6 +3,7 @@
 
 import importlib.util
 import pathlib
+import shutil
 import tempfile
 import unittest
 
@@ -110,6 +111,34 @@ class ConsumerMatrixTests(unittest.TestCase):
                 self.assertIn("from-doc", main_rs)
                 self.assertTrue(kwargs["check"])
                 self.assertIn("CARGO_TARGET_DIR", kwargs["env"])
+
+    def test_sibling_source_dependencies_are_injected_when_available(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp) / "rs-metadata"
+            root.mkdir()
+            source_root = SCRIPT.parents[2]
+            for document in ("README.md", "README.zh_CN.md"):
+                shutil.copy2(source_root / document, root / document)
+            (root / "doc").mkdir()
+            for document in ("user_guide.md", "user_guide.zh_CN.md"):
+                shutil.copy2(source_root / "doc" / document, root / "doc" / document)
+            for sibling in ("rs-datatype", "rs-value"):
+                (root.parent / sibling).mkdir()
+                (root.parent / sibling / "Cargo.toml").write_text("[package]\n", encoding="utf-8")
+            datatype_path = str((root.parent / "rs-datatype").resolve())
+            value_path = str((root.parent / "rs-value").resolve())
+            for name in ("README.md", "README.zh_CN.md"):
+                (root / name).write_text(
+                    '<!-- readme-json-dependencies:start -->\n```toml\n[dependencies]\nqubit-metadata = "0.7"\n```\n<!-- readme-json-dependencies:end -->\n'
+                    '<!-- readme-json-roundtrip-example:start -->\n```rust\nfn main() {}\n```\n<!-- readme-json-roundtrip-example:end -->',
+                    encoding="utf-8",
+                )
+            calls = []
+            CHECKER.execute(root, [], run=lambda args, **_kwargs: calls.append(args))
+            self.assertEqual(len(calls), 18)
+            for args in calls:
+                self.assertIn(f'patch.crates-io.qubit-datatype.path="{datatype_path}"', args)
+                self.assertIn(f'patch.crates-io.qubit-value.path="{value_path}"', args)
 
     def test_preserves_cli_args_path_patch_and_propagates_cargo_failure(self):
         with tempfile.TemporaryDirectory() as temp:
