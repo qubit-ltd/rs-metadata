@@ -17,11 +17,10 @@ use criterion::criterion_main;
 #[cfg(feature = "json")]
 use qubit_budget::ResourceLimit;
 #[cfg(feature = "json")]
-#[cfg(feature = "json")]
 use qubit_budget::json::JsonResource;
 #[cfg(all(feature = "json", feature = "schema"))]
 use qubit_datatype::DataType;
-#[cfg(feature = "json")]
+#[cfg(feature = "filter")]
 use qubit_metadata::FilterExpression;
 use qubit_metadata::Metadata;
 use qubit_metadata::MetadataFilter;
@@ -31,7 +30,6 @@ use qubit_metadata::MetadataLimits;
 use qubit_metadata::MetadataSchema;
 #[cfg(feature = "json")]
 use qubit_metadata::MetadataWireEncodeError;
-#[cfg(feature = "json")]
 #[cfg(feature = "json")]
 use qubit_metadata::default_json_encode_limits;
 #[cfg(feature = "json")]
@@ -465,7 +463,7 @@ fn benchmark_filter_json_encode(criterion: &mut Criterion) {
 fn benchmark_filter_json_encode(_criterion: &mut Criterion) {}
 
 /// Builds representative expression shapes used by JSON encoding benchmarks.
-#[cfg(feature = "filter")]
+#[cfg(all(feature = "json", feature = "filter"))]
 fn filter_encoding_samples() -> Vec<(String, FilterExpression)> {
     let leaf = |index: usize| {
         FilterExpression::builder()
