@@ -43,6 +43,8 @@ use super::wire::METADATA_FILTER_WIRE_VERSION_V1;
 use super::wire::MetadataFilterWireV1Ref;
 use super::wire::MetadataFilterWireV1Seed;
 #[cfg(feature = "json")]
+use crate::wire::decode_from_unique_tree_or_replay;
+#[cfg(feature = "json")]
 use crate::wire::MetadataWireVersionSeed;
 #[cfg(feature = "schema")]
 use crate::Condition;
@@ -292,30 +294,36 @@ impl MetadataFilter {
         limits
             .validate()
             .map_err(crate::MetadataWireDecodeError::InvalidLimits)?;
-        let mut version_decoder =
-            JsonDecoder::new(JsonDecodeSession::from_limits(limits.json_decode()));
-        let version = version_decoder
-            .decode_unique_seed_utf8(MetadataWireVersionSeed, input)
+        let mut decoder = JsonDecoder::new(JsonDecodeSession::from_limits(limits.json_decode()));
+        let document = decoder
+            .decode_value_utf8(input)
             .map_err(crate::MetadataWireDecodeError::from)?;
+        let version = decode_from_unique_tree_or_replay(
+            document.as_value(),
+            input,
+            limits.json_decode(),
+            || MetadataWireVersionSeed,
+        )
+        .map_err(crate::MetadataWireDecodeError::from)?;
         if version != METADATA_FILTER_WIRE_VERSION_V1 {
             return Err(crate::MetadataWireDecodeError::UnsupportedVersion {
                 expected: METADATA_FILTER_WIRE_VERSION_V1,
                 actual: version,
             });
         }
-        let mut decoder = JsonDecoder::new(JsonDecodeSession::from_limits(limits.json_decode()));
         let error_slot = Rc::new(RefCell::new(None));
-        let wire = decoder
-            .decode_unique_seed_utf8(
-                MetadataFilterWireV1Seed::new(receiver_filter_limits, Rc::clone(&error_slot)),
-                input,
+        let wire = decode_from_unique_tree_or_replay(
+            document.as_value(),
+            input,
+            limits.json_decode(),
+            || MetadataFilterWireV1Seed::new(receiver_filter_limits, Rc::clone(&error_slot)),
+        )
+        .map_err(|error| {
+            error_slot.borrow_mut().take().map_or_else(
+                || Into::<crate::MetadataWireDecodeError>::into(error),
+                crate::MetadataWireDecodeError::Filter,
             )
-            .map_err(|error| {
-                error_slot.borrow_mut().take().map_or_else(
-                    || Into::<crate::MetadataWireDecodeError>::into(error),
-                    crate::MetadataWireDecodeError::Filter,
-                )
-            })?;
+        })?;
         wire.into_filter(receiver_filter_limits)
             .map_err(crate::MetadataWireDecodeError::Filter)
     }
