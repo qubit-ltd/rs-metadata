@@ -193,6 +193,16 @@ fn test_metadata_unknown_version_precedes_v1_body_interpretation() {
 }
 
 #[test]
+fn test_metadata_invalid_v1_body_retains_shared_decode_error() {
+    let input = br#"{"version":1,"values":"not-a-map"}"#;
+    let error = Metadata::decode_json_slice(input).expect_err("malformed V1 body must fail");
+    let MetadataWireDecodeError::Decode(error) = error else {
+        panic!("malformed V1 body should retain the shared Decode category");
+    };
+    assert_eq!(error.kind(), JsonDecodeErrorKind::Deserialize);
+}
+
+#[test]
 fn test_metadata_version_range_and_required_field_errors_remain_decode() {
     for (input, label) in [
         (br#"{"version":0,"values":{}}"#.as_slice(), "zero"),

@@ -270,6 +270,19 @@ fn test_metadata_round_trip() {
     assert_eq!(Metadata::decode_json_slice(&input).unwrap(), metadata);
 }
 
+#[test]
+fn test_metadata_json_decode_preserves_numeric_precision() {
+    let metadata = Metadata::new()
+        .with("signed", i64::MIN)
+        .with("unsigned", u64::MAX)
+        .with("float", 1.234_567_890_123_456_7_f64);
+    let input = serde_json::to_vec(&metadata).expect("metadata wire should serialize");
+    assert_eq!(
+        Metadata::decode_json_slice(&input).expect("metadata wire should decode"),
+        metadata
+    );
+}
+
 #[cfg(feature = "schema")]
 #[test]
 fn test_metadata_schema_round_trip() {

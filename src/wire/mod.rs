@@ -36,4 +36,6 @@ pub(crate) use strict_string_map::StrictStringMap;
 pub(crate) use strict_string_map_seed::StrictStringMapSeed;
 pub(crate) use strict_string_map_value_seed::StrictStringMapValueSeed;
 #[cfg(feature = "json")]
+pub(crate) use version_seed::decode_from_unique_tree_or_replay;
+#[cfg(feature = "json")]
 pub(crate) use version_seed::MetadataWireVersionSeed;
