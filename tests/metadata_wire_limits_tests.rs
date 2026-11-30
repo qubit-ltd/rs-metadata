@@ -307,6 +307,29 @@ fn test_strict_envelopes_reject_duplicates_and_unknown_fields() {
 }
 
 #[test]
+fn test_unknown_version_still_requires_unique_syntactically_valid_bounded_json() {
+    let duplicate = br#"{"version":2,"values":{"x":1,"x":2}}"#;
+    assert!(matches!(
+        Metadata::decode_json_slice(duplicate),
+        Err(MetadataWireDecodeError::Decode(_))
+    ));
+
+    assert!(matches!(
+        Metadata::decode_json_slice(br#"{"version":2,"values":[}"#),
+        Err(MetadataWireDecodeError::Syntax(_))
+    ));
+
+    let input = br#"{"version":2,"values":{}}"#;
+    assert!(matches!(
+        Metadata::decode_json_slice_with_limits(input, input_limit(8)),
+        Err(MetadataWireDecodeError::Budget(BudgetError::Insufficient {
+            resource: JsonResource::InputBytes,
+            ..
+        }))
+    ));
+}
+
+#[test]
 fn test_default_json_key_budget_allows_large_nested_keys() {
     let nested_key = "k".repeat(1_024);
     let input = format!(r#"{{"version":1,"values":{{"payload":{{"scalar":{{"json":{{"{nested_key}":1}}}}}}}}}}"#,);
