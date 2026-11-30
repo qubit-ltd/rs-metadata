@@ -36,6 +36,8 @@ pub(crate) use metadata_wire_values_ref::MetadataWireValuesRef;
 #[cfg(feature = "json")]
 pub(crate) use metadata_wire_version_seed::MetadataWireVersionSeed;
 #[cfg(feature = "json")]
+pub(crate) use metadata_wire_version_seed::admit_metadata_wire_json;
+#[cfg(feature = "json")]
 pub(crate) use metadata_wire_version_seed::decode_from_unique_tree_or_replay;
 pub(crate) use strict_string_map::StrictStringMap;
 #[cfg(all(feature = "json", feature = "schema"))]

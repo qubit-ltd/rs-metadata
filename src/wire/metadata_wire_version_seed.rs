@@ -12,11 +12,38 @@ use qubit_budget::json::JsonDecodeSession;
 use qubit_budget::json::JsonResource;
 use qubit_json::decode::JsonDecodeError;
 use qubit_json::decode::JsonDecoder;
+use qubit_json::value::SafeJsonValue;
 use serde::de::DeserializeSeed;
 use serde::de::Deserializer;
 use serde_json::Value;
 
 use super::metadata_wire_version_visitor::MetadataWireVersionVisitor;
+
+/// Admits the complete JSON source before a wire seed classifies its envelope.
+///
+/// The successful path materializes the unique-key tree once. If tree
+/// materialization fails, a fresh session with identical limits rechecks the
+/// complete input using the version seed, which ignores all body values. This
+/// preserves syntax and budget precedence without changing successful-path
+/// allocation behavior.
+pub(crate) fn admit_metadata_wire_json(
+    input: &[u8],
+    limits: JsonDecodeLimits,
+) -> Result<SafeJsonValue, JsonDecodeError<JsonResource>> {
+    let mut decoder = JsonDecoder::new(JsonDecodeSession::from_limits(limits));
+    match decoder.decode_value_utf8(input) {
+        Ok(document) => Ok(document),
+        Err(error) if error.materialization_error_reason().is_some() => {
+            match JsonDecoder::new(JsonDecodeSession::from_limits(limits))
+                .decode_unique_seed_utf8(MetadataWireVersionSeed, input)
+            {
+                Err(recheck_error) => Err(recheck_error),
+                Ok(_) => Err(error),
+            }
+        }
+        Err(error) => Err(error),
+    }
+}
 
 /// Extracts the required top-level `version` field and ignores every other
 /// field. The JSON admission pass still validates the complete document,

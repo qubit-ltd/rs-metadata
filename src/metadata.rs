@@ -18,8 +18,6 @@ use std::io::Write;
 use std::rc::Rc;
 
 #[cfg(feature = "json")]
-use qubit_budget::json::JsonDecodeSession;
-#[cfg(feature = "json")]
 use qubit_budget::json::JsonEncodeLimits;
 #[cfg(feature = "json")]
 use qubit_budget::json::JsonEncodeSession;
@@ -27,8 +25,6 @@ use qubit_datatype::ConversionLimits;
 use qubit_datatype::ConversionPolicy;
 use qubit_datatype::DataConversionTarget;
 use qubit_datatype::DataType;
-#[cfg(feature = "json")]
-use qubit_json::decode::JsonDecoder;
 #[cfg(feature = "json")]
 use qubit_json::encode::JsonEncoder;
 use qubit_redact::Redact;
@@ -69,6 +65,8 @@ use crate::wire::MetadataWireValuesRef;
 use crate::wire::MetadataWireVersionSeed;
 use crate::wire::StrictStringMap;
 use crate::wire::StrictStringMapValueSeed;
+#[cfg(feature = "json")]
+use crate::wire::admit_metadata_wire_json;
 #[cfg(feature = "json")]
 use crate::wire::decode_from_unique_tree_or_replay;
 
@@ -223,9 +221,7 @@ impl Metadata {
         limits
             .validate()
             .map_err(crate::MetadataWireDecodeError::InvalidLimits)?;
-        let mut decoder = JsonDecoder::new(JsonDecodeSession::from_limits(limits.json_decode()));
-        let document = decoder
-            .decode_value_utf8(input)
+        let document = admit_metadata_wire_json(input, limits.json_decode())
             .map_err(crate::MetadataWireDecodeError::from)?;
         let version = decode_from_unique_tree_or_replay(document.as_value(), input, limits.json_decode(), || {
             MetadataWireVersionSeed
