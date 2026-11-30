@@ -65,6 +65,7 @@ fn input_limit(maximum: usize) -> MetadataLimits {
         .expect("limits should build")
 }
 
+#[cfg(feature = "filter")]
 fn depth_limit(maximum: usize) -> MetadataLimits {
     MetadataLimits::builder()
         .json_decode(JsonDecodeLimits::builder().max_depth(maximum).build())
