@@ -94,6 +94,22 @@ fn test_filter_unsupported_version_retains_version_number() {
     ));
 }
 
+#[cfg(feature = "filter")]
+#[test]
+fn test_filter_unknown_version_precedes_v1_expression_interpretation() {
+    let input = br#"{"expression":"not-an-expression","options":null,"version":2}"#;
+    let error =
+        MetadataFilter::decode_json_slice_with_limits(input, MetadataLimits::default(), FilterLimits::MAX)
+            .expect_err("unknown version must win over V1 body errors");
+    assert!(matches!(
+        error,
+        MetadataWireDecodeError::UnsupportedVersion {
+            expected: 1,
+            actual: 2
+        }
+    ));
+}
+
 #[test]
 fn test_budget_error_preserves_source_chain() {
     let error = MetadataWireDecodeError::Budget(BudgetError::LimitExceeded {
@@ -162,6 +178,43 @@ fn test_unsupported_version_has_safe_diagnostic_and_no_synthetic_source() {
     assert!(error.source().is_none());
 }
 
+#[test]
+fn test_metadata_unknown_version_precedes_v1_body_interpretation() {
+    let input = br#"{"values":{"k":{"not_a_value":true}},"version":2}"#;
+    let error =
+        Metadata::decode_json_slice(input).expect_err("unknown version must win over V1 body errors");
+    assert!(matches!(
+        error,
+        MetadataWireDecodeError::UnsupportedVersion {
+            expected: 1,
+            actual: 2
+        }
+    ));
+}
+
+#[test]
+fn test_metadata_version_range_and_required_field_errors_remain_decode() {
+    for (input, label) in [
+        (br#"{"version":0,"values":{}}"#.as_slice(), "zero"),
+        (br#"{"version":255,"values":{}}"#.as_slice(), "255"),
+    ] {
+        let error =
+            Metadata::decode_json_slice(input).expect_err("supported u8 range but unsupported version");
+        assert!(matches!(error, MetadataWireDecodeError::UnsupportedVersion { .. }), "{label}: {error:?}");
+    }
+    for input in [
+        br#"{"version":256,"values":{}}"#.as_slice(),
+        br#"{"version":"2","values":{}}"#.as_slice(),
+        br#"{"values":{}}"#.as_slice(),
+        br#"{"version":1,"version":2,"values":{}}"#.as_slice(),
+    ] {
+        assert!(matches!(
+            Metadata::decode_json_slice(input),
+            Err(MetadataWireDecodeError::Decode(_))
+        ));
+    }
+}
+
 #[cfg(feature = "schema")]
 #[test]
 fn test_schema_unsupported_version_retains_version_number() {
@@ -172,6 +225,21 @@ fn test_schema_unsupported_version_retains_version_number() {
     assert!(matches!(
         error,
         MetadataWireDecodeError::UnsupportedVersion { expected: 1, actual: 7 }
+    ));
+}
+
+#[cfg(feature = "schema")]
+#[test]
+fn test_schema_unknown_version_precedes_v1_body_interpretation() {
+    let input = br#"{"fields":"not-a-field-map","version":255}"#;
+    let error = MetadataSchema::decode_json_slice(input)
+        .expect_err("unknown version must win over V1 body errors");
+    assert!(matches!(
+        error,
+        MetadataWireDecodeError::UnsupportedVersion {
+            expected: 1,
+            actual: 255
+        }
     ));
 }
 

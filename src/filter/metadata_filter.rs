@@ -42,6 +42,8 @@ use super::metadata_filter_builder::MetadataFilterBuilder;
 use super::wire::METADATA_FILTER_WIRE_VERSION_V1;
 use super::wire::MetadataFilterWireV1Ref;
 use super::wire::MetadataFilterWireV1Seed;
+#[cfg(feature = "json")]
+use crate::wire::MetadataWireVersionSeed;
 #[cfg(feature = "schema")]
 use crate::Condition;
 use crate::FilterExpression;
@@ -290,6 +292,17 @@ impl MetadataFilter {
         limits
             .validate()
             .map_err(crate::MetadataWireDecodeError::InvalidLimits)?;
+        let mut version_decoder =
+            JsonDecoder::new(JsonDecodeSession::from_limits(limits.json_decode()));
+        let version = version_decoder
+            .decode_unique_seed_utf8(MetadataWireVersionSeed, input)
+            .map_err(crate::MetadataWireDecodeError::from)?;
+        if version != METADATA_FILTER_WIRE_VERSION_V1 {
+            return Err(crate::MetadataWireDecodeError::UnsupportedVersion {
+                expected: METADATA_FILTER_WIRE_VERSION_V1,
+                actual: version,
+            });
+        }
         let mut decoder = JsonDecoder::new(JsonDecodeSession::from_limits(limits.json_decode()));
         let error_slot = Rc::new(RefCell::new(None));
         let wire = decoder
@@ -303,12 +316,6 @@ impl MetadataFilter {
                     crate::MetadataWireDecodeError::Filter,
                 )
             })?;
-        if wire.version() != METADATA_FILTER_WIRE_VERSION_V1 {
-            return Err(crate::MetadataWireDecodeError::UnsupportedVersion {
-                expected: METADATA_FILTER_WIRE_VERSION_V1,
-                actual: wire.version(),
-            });
-        }
         wire.into_filter(receiver_filter_limits)
             .map_err(crate::MetadataWireDecodeError::Filter)
     }
