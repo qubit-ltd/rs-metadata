@@ -18,6 +18,39 @@ use serde_json::json;
 use serde_json::to_string;
 use serde_json::to_value;
 
+/// Keeps historical temporal operands readable at the nested expression
+/// payload boundary and preserves their V1 bytes during migration.
+#[cfg(all(feature = "time", feature = "json"))]
+#[test]
+fn test_filter_expression_reads_and_rewrites_historical_instant_operand() {
+    const INPUT: &[u8] = br#"{"version":1,"expression":{"kind":"eq","key":"created_at","value":{"scalar":{"instant":"2026-01-02T01:02:03.120Z"}}},"options":{"numeric_comparison_policy":"exact"}}"#;
+    const BASELINE_INPUT: &[u8] = br#"{"version":1,"expression":{"kind":"eq","key":"created_at","value":{"scalar":{"instant":"2026-01-02T01:02:03.12Z"}}},"options":{"numeric_comparison_policy":"exact"}}"#;
+
+    let filter = MetadataFilter::decode_json_slice(INPUT).expect("historical filter expression should decode");
+    let output = filter
+        .to_json_vec()
+        .expect("historical filter expression should re-encode");
+    let baseline = MetadataFilter::decode_json_slice(BASELINE_INPUT)
+        .expect("the baseline's shorter expression spelling should decode");
+    let migrated = baseline
+        .to_json_vec()
+        .expect("the baseline expression should re-encode in historical precision");
+    let metadata = Metadata::decode_json_slice(
+        br#"{"version":1,"values":{"created_at":{"scalar":{"instant":"2026-01-02T01:02:03.120Z"}}}}"#,
+    )
+    .expect("historical metadata operand should decode");
+
+    assert_eq!(output, INPUT, "the historical expression bytes should remain canonical");
+    assert_eq!(
+        migrated, INPUT,
+        "the baseline spelling should migrate to historical precision"
+    );
+    assert!(
+        filter.matches(&metadata),
+        "the decoded temporal expression should match its historical value"
+    );
+}
+
 #[test]
 fn test_v1_fixed_comparison_and_membership_contracts() {
     let cases = [
