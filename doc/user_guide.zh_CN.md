@@ -77,6 +77,9 @@ qubit-value = "0.14"
 
 crate 声明了 `filter`、`schema`、`time`、`big-integer`、`big-decimal`、`big-number`、
 `url`、`json` 和 `all`。`all` 会启用声明的可选值类型族和 JSON 支持。
+`time` feature 将 `qubit_value::Value` 中的时间值映射到 `time::Date`、`time::Time`、
+`time::PrimitiveDateTime` 和 `time::UtcDateTime`，对应 `Date`、`Time`、`DateTime` 与
+`Instant`。如果应用直接依赖 `qubit-value` 来构造这些值，也应在两个直接依赖上启用 `time`。
 
 如果希望显式记录“只使用 metadata”的意图，可以关闭默认 feature：
 
@@ -86,6 +89,16 @@ qubit-metadata = { version = "0.8", default-features = false }
 ```
 
 这与当前核心功能默认配置等价，同时能明确记录应用自身的 feature 边界。
+
+### 时间 wire 迁移
+
+`time` feature 保持 V1 envelope 和 Rust 值类型不变。规范时间文本使用可精确表达的最短小数精度：
+3、6 或 9 位；整秒不带小数部分。decoder 也接受 0.8 初版 writer 精确生成的裁尾形式，重新编码时
+会规范化。当前 `time` 类型无法忠实表示的值仍不支持，包括旧数据中的闰秒和超出可表示范围的扩展年份。
+
+升级可能包含这些值的持久化数据时，先用旧版 reader 读取并保留原始载荷。只有应用能够明确转换规则、
+并保留业务含义时才转换，再用新 writer 编码。如果转换会改变含义，就保留原载荷，并继续通过旧版
+读取路径处理。库无法替应用决定正确的语义转换。
 
 ## 核心工作流
 
@@ -497,9 +510,11 @@ key 256 个 UTF-8 字节。`MetadataLimits` 将这些 metadata 领域限制与�
 硬上限。输入字节数会在 JSON 解析前检查。
 
 `MetadataSchema` 和 `MetadataFilter` 也提供对应的有界 JSON 解码器。Filter 解码还接受由
-接收方控制的 `FilterLimits`。显式 filter JSON decoder 首先在共享 JSON 解码预算下物化完整的
-唯一键 JSON 源树，然后由领域 seed 在构造 filter 时检查接收方 AST 和 membership 限制。收紧
-`FilterLimits` 不会停止前一阶段的源树物化，因此应同时配置通用 JSON budget 和领域限制。
+接收方控制的 `FilterLimits`。三种 decoder 都先在共享 JSON 预算下解析并物化完整的唯一键源树，
+然后领域 seed 才构造对象并检查限制：metadata seed 检查条目数和 key，schema seed 检查字段数和 key，
+filter seed 检查 AST 和 membership。若两阶段都会拒绝输入，共享预算错误先返回。版本分派也在完整输入
+通过共享语法、重复键和预算检查之后进行：合法但未知的版本会在解释主体前分类；格式错误或超预算输入
+仍返回共享 decoder 错误。收紧 `FilterLimits` 不会停止源树物化，因此应同时配置通用 JSON budget 和领域限制。
 Filter limits 是接收端瞬态策略，不会被序列化。单个 JSON
 字符串和嵌套 value 仍可能产生临时分配，但会受到外层输入字节上限约束。通用
 `serde::Deserialize` 适用于外层已经受控的协议。

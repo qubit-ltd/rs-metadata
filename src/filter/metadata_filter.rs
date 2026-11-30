@@ -242,6 +242,10 @@ impl MetadataFilter {
     /// input or lexical JSON errors. Shared decoder failures such as invalid
     /// UTF-8, unexpected top-level types, or deserialization failures return
     /// `Decode`.
+    /// The complete unique-key source is first materialized under the shared
+    /// JSON budgets; the filter seed then applies AST and membership limits.
+    /// Version dispatch follows shared syntax, duplicate-key, and budget
+    /// validation, but precedes interpretation of the V1 body.
     /// The complete unique-key JSON source tree is first materialized under
     /// the shared JSON decode budgets. The domain seed then checks receiver AST
     /// and membership limits while constructing the filter. Receiver AST or
@@ -260,7 +264,10 @@ impl MetadataFilter {
     /// seed then checks receiver AST and membership limits while constructing
     /// the filter. Tightening `receiver_filter_limits` does not stop the
     /// preceding source-tree materialization, so configure both the generic
-    /// JSON budgets and domain limits.
+    /// JSON budgets and domain limits. The version is checked before the V1
+    /// body is decoded, but only after the complete source passes shared JSON
+    /// syntax, duplicate-key, and budget checks; those shared failures take
+    /// precedence over unsupported-version classification.
     ///
     /// # Parameters
     ///

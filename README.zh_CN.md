@@ -60,6 +60,12 @@ qubit-datatype = "0.16"
 `all`。声明 schema 字段类型时直接依赖 `qubit-datatype`；直接构造 `Value` 操作数时依赖
 `qubit-value`；定制定向 JSON limits 时直接依赖 `qubit-budget`。
 
+启用 `time` 后，`qubit_value::Value` 支持 `time::Date`、`time::Time`、
+`time::PrimitiveDateTime` 和 `time::UtcDateTime`，对应 `Date`、`Time`、`DateTime` 与
+`Instant` 值。升级已有的 temporal V1 数据时，先用旧版 reader 读取并保留原始载荷；只有在应用
+能够保持其业务含义时才转换，然后重新编码。无法忠实表示的值应继续由旧版读取。详见[时间 wire
+迁移说明](doc/user_guide.zh_CN.md#时间-wire-迁移)。
+
 
 ## 提供的能力
 
@@ -107,8 +113,9 @@ Metadata 和 schema 的有界 JSON 编码遇到 V1 wire 限额时，会返回
 `Json` 的调用方应改为匹配 `Domain` 并读取结构化字段；普通 Serde 序列化错误仍为 `Json`。
 
 完整的不可信 JSON 输入应使用有界 slice 解码。解码和编码 profile 相互独立，metadata
-领域限制不能替代共享 JSON 遍历预算。配置与调用见[有界 JSON 用户指南](doc/user_guide.zh_CN.md#有界-json-解码)，
-计费和物化细节见[资源与信任边界](doc/design.zh_CN.md#资源与信任边界)。
+领域限制不能替代共享 JSON 遍历预算。完整源树先在共享预算下解析和物化，之后由领域 seed 检查
+metadata 条目/key、schema 字段/key 以及 filter AST 和集合成员限制。配置与调用见[有界 JSON 用户指南](doc/user_guide.zh_CN.md#有界-json-解码)，
+阶段和版本分派细节见[资源与信任边界](doc/design.zh_CN.md#资源与信任边界)。
 
 ## 重要边界
 

@@ -65,6 +65,13 @@ fn input_limit(maximum: usize) -> MetadataLimits {
         .expect("limits should build")
 }
 
+fn depth_limit(maximum: usize) -> MetadataLimits {
+    MetadataLimits::builder()
+        .json_decode(JsonDecodeLimits::builder().max_depth(maximum).build())
+        .build()
+        .expect("limits should build")
+}
+
 fn number_limit(maximum: usize) -> JsonEncodeLimits {
     JsonEncodeLimits::builder().max_number_bytes(maximum).build()
 }
@@ -112,6 +119,104 @@ fn test_decode_accepts_exact_input_boundary_then_reports_json_error() {
         panic!("null must retain its shared decoding error");
     };
     assert_eq!(error.kind(), JsonDecodeErrorKind::Deserialize);
+}
+
+#[test]
+fn test_metadata_decode_checks_shared_source_budget_before_entry_limit() {
+    let input = br#"{"version":1,"values":{"a":{"scalar":{"string":"x"}},"b":{"scalar":{"string":"y"}}}}"#;
+    let shared_and_domain_limits = MetadataLimits::builder()
+        .json_decode(JsonDecodeLimits::builder().max_depth(1).build())
+        .max_metadata_entries(1)
+        .build()
+        .expect("limits should build");
+    let shared_error = Metadata::decode_json_slice_with_limits(input, shared_and_domain_limits)
+        .expect_err("source-tree nesting should exceed the shared JSON budget");
+    assert!(matches!(shared_error, MetadataWireDecodeError::Budget(_)));
+
+    let domain_error = Metadata::decode_json_slice_with_limits(
+        input,
+        MetadataLimits::builder()
+            .max_metadata_entries(1)
+            .build()
+            .expect("domain limit should build"),
+    )
+    .expect_err("two metadata entries should exceed the domain limit");
+    assert!(matches!(
+        domain_error,
+        MetadataWireDecodeError::Domain(MetadataError::WireLimitExceeded {
+            kind: MetadataWireLimitKind::Entries,
+            value: 2,
+            maximum: 1,
+        })
+    ));
+}
+
+#[cfg(feature = "schema")]
+#[test]
+fn test_schema_decode_checks_shared_source_budget_before_field_limit() {
+    let input = br#"{"version":1,"fields":{"a":{"data_type":"string","required":false},"b":{"data_type":"string","required":false}},"unknown_metadata_field_policy":"allow","unknown_filter_field_policy":"allow"}"#;
+    let shared_and_domain_limits = MetadataLimits::builder()
+        .json_decode(JsonDecodeLimits::builder().max_depth(1).build())
+        .max_schema_fields(1)
+        .build()
+        .expect("limits should build");
+    let shared_error =
+        MetadataSchema::decode_json_slice_with_limits(input, shared_and_domain_limits)
+            .expect_err("source-tree nesting should exceed the shared JSON budget");
+    assert!(matches!(shared_error, MetadataWireDecodeError::Budget(_)));
+
+    let domain_error = MetadataSchema::decode_json_slice_with_limits(
+        input,
+        MetadataLimits::builder()
+            .max_schema_fields(1)
+            .build()
+            .expect("domain limit should build"),
+    )
+    .expect_err("two schema fields should exceed the domain limit");
+    assert!(matches!(
+        domain_error,
+        MetadataWireDecodeError::Domain(MetadataError::WireLimitExceeded {
+            kind: MetadataWireLimitKind::Entries,
+            value: 2,
+            maximum: 1,
+        })
+    ));
+}
+
+#[cfg(feature = "filter")]
+#[test]
+fn test_filter_decode_checks_shared_source_budget_before_ast_limit() {
+    let input = filter_input(r#"{"kind":"not","expression":{"kind":"all"}}"#);
+    let receiver_ast_limit = FilterLimits::builder()
+        .max_depth(1)
+        .build()
+        .expect("filter limit should build");
+    let shared_error = MetadataFilter::decode_json_slice_with_limits(
+        &input,
+        depth_limit(1),
+        receiver_ast_limit,
+    )
+    .expect_err("source-tree nesting should exceed the shared JSON budget");
+    assert!(matches!(shared_error, MetadataWireDecodeError::Budget(_)));
+
+    let receiver_limits = FilterLimits::builder()
+        .max_depth(1)
+        .build()
+        .expect("filter limit should build");
+    let domain_error = MetadataFilter::decode_json_slice_with_limits(
+        &input,
+        MetadataLimits::default(),
+        receiver_limits,
+    )
+    .expect_err("nested expression should exceed the receiver AST limit");
+    assert!(matches!(
+        domain_error,
+        MetadataWireDecodeError::Filter(MetadataError::FilterLimitExceeded {
+            kind: FilterLimitKind::Depth,
+            value: 2,
+            maximum: 1,
+        })
+    ));
 }
 
 #[cfg(feature = "filter")]

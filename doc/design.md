@@ -2,7 +2,7 @@
 
 [中文设计文档](design.zh_CN.md) · [User guide](user_guide.md) · [README](../README.md)
 
-This document records the stable design boundaries of `qubit-metadata` 0.7.
+This document records the stable design boundaries of `qubit-metadata` 0.8.
 It describes invariants for integrations, not implementation history.
 
 ## Goals and non-goals
@@ -89,6 +89,17 @@ depth, node, sequence/map, string/key/number/payload, and domain limits.
 In-memory metadata is not intrinsically bounded; V1 wire maps enforce their
 canonical entry and key limits.
 
+For the dedicated Metadata, Schema, and Filter decoders, the complete
+unique-key source tree is constructed under the shared JSON budget before
+domain seeds construct their object. Metadata entry/key, schema field/key,
+and filter AST/membership limits therefore cannot prevent source-tree
+materialization; when both stages reject an input, the shared `Budget` or
+`Quantity` error is returned first. Version dispatch follows complete shared
+syntax, duplicate-key, and budget validation, then checks the version before
+interpreting the body. A valid unknown version is classified as
+`UnsupportedVersion`; malformed, duplicate-key, or over-budget input retains
+its shared decoder error. This is the T3 phase boundary.
+
 `MetadataLimitsBuilder::build` and `MetadataLimits::validate` return
 `MetadataResult`, with invalid configuration represented by
 `MetadataError::InvalidMetadataLimit { kind, value, maximum }`. The category is
@@ -124,6 +135,17 @@ filter. Tightening `FilterLimits` does not stop source-tree materialization;
 configure both the generic JSON budgets and domain limits. This materialization
 contract applies to the dedicated JSON decoder, not to arbitrary
 `serde::Deserialize` deserializers.
+
+The `time` feature maps `qubit_value::Value` variants `Date`, `Time`,
+`DateTime`, and `Instant` to `time::Date`, `time::Time`,
+`time::PrimitiveDateTime`, and `time::UtcDateTime`. Wire output restores the
+legacy Chrono-compatible fractional precision (shortest exact 3, 6, or 9
+digits), while accepting precisely generated trimmed forms from the initial
+0.8 writer. Values not representable by the current `time` types remain
+rejected. Migration of persisted values is an application responsibility:
+read and preserve with a legacy reader, convert only under an explicit
+business-semantic rule, then re-encode; retain the legacy reader when faithful
+conversion is unavailable.
 
 ## Three-valued filter semantics
 

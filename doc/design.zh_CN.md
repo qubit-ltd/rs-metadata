@@ -2,7 +2,7 @@
 
 [English design](design.md) · [中文用户手册](user_guide.zh_CN.md) · [中文 README](../README.zh_CN.md)
 
-本文记录 `qubit-metadata` 0.7 的稳定设计边界，供集成方参考；内容描述长期不变量，
+本文记录 `qubit-metadata` 0.8 的稳定设计边界，供集成方参考；内容描述长期不变量，
 不记录实现过程。
 
 ## 目标与非目标
@@ -62,6 +62,12 @@ filter 的 `options` 同样要求恰含 `numeric_comparison_policy` 的对象；
 默认 profile 包含 byte、depth、node、sequence/map、string/key/number/payload 以及领域限制。
 内存中的 metadata 本身不设这些 wire 上限；V1 wire map 会执行规范的条目数和 key 长度限制。
 
+Metadata、Schema 和 Filter 专用 decoder 都先在共享 JSON 预算下构造完整的唯一键源树，再由领域 seed
+构造对应对象。因此，metadata 条目/key、schema 字段/key、filter AST/membership 限制无法阻止前一阶段的
+源树物化；如果两阶段都会拒绝输入，会先返回共享 `Budget` 或 `Quantity` 错误。版本分派发生在完整输入通过
+共享语法、重复键和预算检查之后，并在解释主体之前检查版本。因此，合法且未超预算的未知版本返回
+`UnsupportedVersion`；格式错误、重复键或超预算输入保留共享 decoder 错误。这就是 T3 明确的阶段边界。
+
 `MetadataLimitsBuilder::build` 和 `MetadataLimits::validate` 返回
 `MetadataResult`；无效配置由
 `MetadataError::InvalidMetadataLimit { kind, value, maximum }` 表示。
@@ -80,6 +86,12 @@ seed 并将值转换为 metadata 领域表示。启用 `serde_json/arbitrary_pre
 seed 成功后、后续领域转换前提交。领域反序列化错误可能不再保留原始源码坐标。当前
 unique-key decoder 没有额外固定的 127 层容器上限，但仍受配置的通用 JSON 深度预算约束。
 这些属于实现细节，不是 API 或性能保证。通用 Serde seed 仍依赖外层 deserializer 提供的事件。
+
+启用 `time` 后，`qubit_value::Value` 的 `Date`、`Time`、`DateTime` 和 `Instant` 分别对应
+`time::Date`、`time::Time`、`time::PrimitiveDateTime` 和 `time::UtcDateTime`。Wire 输出恢复旧
+Chrono 兼容的小数精度规则（最短的精确 3、6 或 9 位），并接受 0.8 初版 writer 精确生成的裁尾形式。
+当前 `time` 类型无法表示的值仍会被拒绝。持久化数据的迁移由应用负责：先通过旧版 reader 读取并保留载荷，
+只有在有明确业务语义规则时才转换并重新编码；无法忠实转换时继续使用旧 reader。
 
 专用 filter JSON decoder 首先在共享 JSON 解码预算下扫描并物化完整的唯一键 JSON 源树，然后
 由领域 seed 在构造 filter 时检查接收方 AST 和 membership 限制。收紧 `FilterLimits` 不会停止
