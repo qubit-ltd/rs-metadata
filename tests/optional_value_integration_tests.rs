@@ -104,6 +104,124 @@ mod time_values {
         assert_eq!(writer, encoded);
     }
 
+    #[cfg(feature = "json")]
+    #[test]
+    fn test_temporal_v1_fraction_widths_keep_canonical_bytes() {
+        use serde_json::from_slice;
+
+        // The first six spellings are historical canonical forms. The final
+        // spelling exercises the parser's precision truncation at nanoseconds.
+        let fractions = [
+            (".001", ".001"),
+            (".010", ".010"),
+            (".000002", ".000002"),
+            (".000020", ".000020"),
+            (".123456789", ".123456789"),
+            ("", ""),
+            (".8", ".800"),
+        ];
+
+        for (input_fraction, canonical_fraction) in fractions {
+            for (data_type, field, suffix) in [
+                ("time", "time", ""),
+                ("datetime", "datetime", ""),
+                ("instant", "instant", "Z"),
+            ] {
+                let value = match data_type {
+                    "time" => format!("12:34:56{input_fraction}"),
+                    _ => format!("2024-02-29T12:34:56{input_fraction}{suffix}"),
+                };
+                let canonical = match data_type {
+                    "time" => format!("12:34:56{canonical_fraction}"),
+                    _ => format!("2024-02-29T12:34:56{canonical_fraction}{suffix}"),
+                };
+                let input = format!(r#"{{"version":1,"values":{{"v":{{"scalar":{{"{field}":"{value}"}}}}}}}}"#);
+                let expected = format!(r#"{{"version":1,"values":{{"v":{{"scalar":{{"{field}":"{canonical}"}}}}}}}}"#);
+                let metadata = Metadata::decode_json_slice(input.as_bytes())
+                    .unwrap_or_else(|error| panic!("{data_type} {value} should decode: {error}"));
+                let ordinary: Metadata = from_slice(input.as_bytes()).unwrap();
+                assert_eq!(ordinary, metadata, "Serde disagreed for {data_type} {value}");
+                assert_eq!(metadata.to_json_vec().unwrap(), expected.as_bytes());
+                assert_eq!(serde_json::to_vec(&metadata).unwrap(), expected.as_bytes());
+                assert_eq!(
+                    Metadata::decode_json_slice_with_limits(
+                        input.as_bytes(),
+                        qubit_metadata::MetadataLimits::default(),
+                    )
+                    .unwrap(),
+                    metadata,
+                    "bounded decode disagreed for {data_type} {value}"
+                );
+                assert_eq!(
+                    metadata
+                        .to_json_vec_with_limits(qubit_metadata::default_json_encode_limits())
+                        .unwrap(),
+                    expected.as_bytes()
+                );
+                let mut writer = Vec::new();
+                metadata.to_json_writer(&mut writer).unwrap();
+                assert_eq!(writer, expected.as_bytes());
+                metadata
+                    .validate_json_with_limits(qubit_metadata::default_json_encode_limits())
+                    .unwrap();
+            }
+        }
+    }
+
+    #[cfg(feature = "json")]
+    #[test]
+    fn test_temporal_v1_rejects_leap_seconds_without_panicking() {
+        use qubit_metadata::MetadataWireDecodeError;
+
+        let input = br#"{"version":1,"values":{"v":{"scalar":{"instant":"2016-12-31T23:59:60Z"}}}}"#;
+        let decoded = std::panic::catch_unwind(|| Metadata::decode_json_slice(input));
+        assert!(decoded.is_ok(), "decoding a leap second panicked");
+        assert!(matches!(
+            decoded.unwrap(),
+            Err(MetadataWireDecodeError::InvalidJson(_) | MetadataWireDecodeError::Decode(_))
+        ));
+    }
+
+    #[cfg(feature = "json")]
+    #[test]
+    fn test_temporal_v1_rejects_extended_instant_year_without_panicking() {
+        use qubit_metadata::MetadataWireDecodeError;
+        use qubit_metadata::MetadataWireEncodeError;
+
+        let input = br#"{"version":1,"values":{"v":{"scalar":{"instant":"+10000-01-01T00:00:00Z"}}}}"#;
+        let decoded = std::panic::catch_unwind(|| Metadata::decode_json_slice(input));
+        assert!(decoded.is_ok(), "decoding an expanded instant year panicked");
+        match decoded.unwrap() {
+            Err(MetadataWireDecodeError::InvalidJson(_) | MetadataWireDecodeError::Decode(_)) => {}
+            Ok(metadata) => {
+                assert!(matches!(metadata.to_json_vec(), Err(MetadataWireEncodeError::Json(_))));
+                assert!(matches!(
+                    metadata.validate_json_with_limits(qubit_metadata::default_json_encode_limits()),
+                    Err(MetadataWireEncodeError::Json(_))
+                ));
+                let mut writer = Vec::new();
+                assert!(matches!(
+                    metadata.to_json_writer(&mut writer),
+                    Err(MetadataWireEncodeError::Json(_))
+                ));
+            }
+            Err(error) => panic!("unexpected structured rejection for expanded year: {error}"),
+        }
+    }
+
+    #[test]
+    fn test_utc_conversion_rejects_year_boundary_crossings_without_panicking() {
+        let metadata = Metadata::new()
+            .with("below", "0000-01-01T00:00:00+00:01")
+            .with("above", "9999-12-31T23:59:59-00:01");
+
+        for key in ["below", "above"] {
+            let result = std::panic::catch_unwind(|| metadata.convert::<UtcDateTime>(key));
+            assert!(result.is_ok(), "conversion for {key} panicked");
+            assert!(result.unwrap().is_err(), "conversion for {key} must be rejected");
+        }
+    }
+
     #[cfg(feature = "filter")]
     #[test]
     fn test_temporal_payloads_cover_filter_comparisons_and_sets() {
@@ -127,10 +245,80 @@ mod time_values {
             let encoded = filter.to_json_vec().unwrap();
             assert_eq!(serde_json::to_vec(&filter).unwrap(), encoded);
             assert_eq!(MetadataFilter::decode_json_slice(&encoded).unwrap(), filter);
+            assert_eq!(
+                MetadataFilter::decode_json_slice_with_limits(
+                    &encoded,
+                    qubit_metadata::MetadataLimits::default(),
+                    qubit_metadata::FilterLimits::MAX,
+                )
+                .unwrap(),
+                filter
+            );
             let mut writer = Vec::new();
             filter.to_json_writer(&mut writer).unwrap();
             assert_eq!(writer, encoded);
             assert!(std::str::from_utf8(&encoded).unwrap().contains("2024-02-29"));
+        }
+    }
+
+    #[cfg(feature = "json")]
+    #[test]
+    fn test_temporal_fraction_filter_operations_keep_canonical_bytes() {
+        use qubit_metadata::FilterExpression;
+        use qubit_metadata::MetadataFilter;
+
+        let time = Time::from_hms_milli(12, 34, 56, 10).unwrap();
+        let payload = r#"{"scalar":{"time":"12:34:56.010"}}"#;
+        let cases = [
+            ("eq", FilterExpression::builder().eq("t", time).build().unwrap()),
+            ("ne", FilterExpression::builder().ne("t", time).build().unwrap()),
+            ("lt", FilterExpression::builder().lt("t", time).build().unwrap()),
+            ("le", FilterExpression::builder().le("t", time).build().unwrap()),
+            ("gt", FilterExpression::builder().gt("t", time).build().unwrap()),
+            ("ge", FilterExpression::builder().ge("t", time).build().unwrap()),
+            ("in", FilterExpression::builder().in_set("t", [time]).build().unwrap()),
+            (
+                "not_in",
+                FilterExpression::builder().not_in_set("t", [time]).build().unwrap(),
+            ),
+        ];
+
+        for (operator, expression) in cases {
+            let filter = MetadataFilter::builder().expression(expression).build().unwrap();
+            let values = match operator {
+                "in" | "not_in" => format!("[{}]", payload),
+                _ => payload.to_owned(),
+            };
+            let member = if operator == "in" || operator == "not_in" {
+                "values"
+            } else {
+                "value"
+            };
+            let expected = format!(
+                r#"{{"version":1,"expression":{{"kind":"{operator}","key":"t","{member}":{values}}},"options":{{"numeric_comparison_policy":"exact"}}}}"#
+            );
+            let encoded = filter.to_json_vec().unwrap();
+            assert_eq!(encoded, expected.as_bytes());
+            assert_eq!(
+                filter
+                    .to_json_vec_with_limits(qubit_metadata::default_json_encode_limits())
+                    .unwrap(),
+                expected.as_bytes()
+            );
+            assert_eq!(serde_json::to_vec(&filter).unwrap(), expected.as_bytes());
+            assert_eq!(MetadataFilter::decode_json_slice(&encoded).unwrap(), filter);
+            assert_eq!(
+                MetadataFilter::decode_json_slice_with_limits(
+                    &encoded,
+                    qubit_metadata::MetadataLimits::default(),
+                    qubit_metadata::FilterLimits::MAX,
+                )
+                .unwrap(),
+                filter
+            );
+            let mut writer = Vec::new();
+            filter.to_json_writer(&mut writer).unwrap();
+            assert_eq!(writer, expected.as_bytes());
         }
     }
 }
