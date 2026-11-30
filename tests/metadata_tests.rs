@@ -16,6 +16,8 @@ use qubit_datatype::ConversionPolicy;
 use qubit_datatype::DataConversionError;
 use qubit_datatype::DataConversionErrorKind;
 use qubit_datatype::DataType;
+#[cfg(feature = "time")]
+use qubit_datatype::InvalidValueReason;
 use qubit_datatype::NumericConversionLimits;
 #[cfg(feature = "filter")]
 use qubit_metadata::FilterLimitKind;
@@ -114,6 +116,85 @@ fn test_conversion_optional_uses_policy_and_defaults_are_lazy() {
     );
     assert_eq!(called.get(), 1);
     assert_eq!(metadata.get_or::<String>("absent", "default").unwrap(), "default");
+}
+
+#[cfg(feature = "time")]
+#[test]
+fn test_utc_datetime_conversion_and_fallback_error_propagation() {
+    use time::UtcDateTime;
+
+    let policy = ConversionPolicy::default_ref();
+    let limits = ConversionLimits::default_ref();
+    let metadata = Metadata::new()
+        .with("valid", "2024-02-29T12:34:56Z")
+        .with("leap_second", "2016-12-31T23:59:60Z")
+        .with("below_utc_range", "0000-01-01T00:00:00+00:01")
+        .with("above_utc_range", "9999-12-31T23:59:59-00:01");
+
+    let expected = UtcDateTime::from_unix_timestamp(1_709_210_096).unwrap();
+    assert_eq!(metadata.convert::<UtcDateTime>("valid").unwrap(), expected);
+    assert_eq!(
+        metadata.convert_with::<UtcDateTime>("valid", policy, limits).unwrap(),
+        expected
+    );
+    assert_eq!(
+        metadata
+            .convert_optional_with::<UtcDateTime>("valid", policy, limits)
+            .unwrap(),
+        Some(expected)
+    );
+    assert_eq!(
+        metadata
+            .convert_or_with::<UtcDateTime>("valid", expected, policy, limits)
+            .unwrap(),
+        expected
+    );
+
+    let leap_second = metadata.convert::<UtcDateTime>("leap_second").unwrap_err();
+    assert!(matches!(
+        conversion_reason(&leap_second),
+        Some(InvalidValueReason::InvalidSyntax { .. })
+    ));
+    assert!(
+        metadata
+            .convert_optional_with::<UtcDateTime>("leap_second", policy, limits)
+            .is_err()
+    );
+    assert!(
+        metadata
+            .convert_or_with::<UtcDateTime>("leap_second", expected, policy, limits)
+            .is_err()
+    );
+
+    for key in ["below_utc_range", "above_utc_range"] {
+        let error = metadata.convert::<UtcDateTime>(key).unwrap_err();
+        assert!(matches!(
+            conversion_reason(&error),
+            Some(InvalidValueReason::OutOfRange)
+        ));
+        assert!(
+            metadata
+                .convert_optional_with::<UtcDateTime>(key, policy, limits)
+                .is_err()
+        );
+        assert!(
+            metadata
+                .convert_or_with::<UtcDateTime>(key, expected, policy, limits)
+                .is_err()
+        );
+    }
+}
+
+#[cfg(feature = "time")]
+fn conversion_reason(error: &MetadataError) -> Option<&InvalidValueReason> {
+    let mut source = error.source();
+    while let Some(cause) = source {
+        if let Some(conversion_error) = cause.downcast_ref::<DataConversionError>() {
+            return conversion_error.reason();
+        }
+        source = cause.source();
+    }
+    None
 }
 
 #[derive(Debug, Clone, Copy)]
