@@ -15,6 +15,35 @@ use serde_json::to_string;
 use serde_json::to_value;
 use serde_json::to_vec;
 
+/// Keeps the historical V1 temporal payload readable through the metadata
+/// envelope and preserves its canonical bytes when migrated by the candidate.
+#[cfg(all(feature = "time", feature = "json"))]
+#[test]
+fn test_metadata_v1_reads_and_rewrites_historical_instant_payload() {
+    const INPUT: &[u8] = br#"{"version":1,"values":{"created_at":{"scalar":{"instant":"2026-01-02T01:02:03.120Z"}}}}"#;
+    const BASELINE_INPUT: &[u8] =
+        br#"{"version":1,"values":{"created_at":{"scalar":{"instant":"2026-01-02T01:02:03.12Z"}}}}"#;
+
+    let metadata = Metadata::decode_json_slice(INPUT).expect("historical metadata payload should decode");
+    let output = metadata
+        .to_json_vec()
+        .expect("historical metadata payload should re-encode");
+    let baseline =
+        Metadata::decode_json_slice(BASELINE_INPUT).expect("the baseline's shorter temporal spelling should decode");
+    let migrated = baseline
+        .to_json_vec()
+        .expect("the baseline payload should re-encode in historical precision");
+
+    assert_eq!(
+        output, INPUT,
+        "the historical V1 temporal bytes should remain canonical"
+    );
+    assert_eq!(
+        migrated, INPUT,
+        "the baseline spelling should migrate to historical precision"
+    );
+}
+
 #[test]
 fn test_metadata_rejects_unknown_field_and_unsupported_version() {
     let unknown = r#"{"version":1,"values":{},"extra":true}"#;
