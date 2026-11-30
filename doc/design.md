@@ -89,16 +89,26 @@ depth, node, sequence/map, string/key/number/payload, and domain limits.
 In-memory metadata is not intrinsically bounded; V1 wire maps enforce their
 canonical entry and key limits.
 
-For the dedicated Metadata, Schema, and Filter decoders, the complete
-unique-key source tree is constructed under the shared JSON budget before
-domain seeds construct their object. Metadata entry/key, schema field/key,
-and filter AST/membership limits therefore cannot prevent source-tree
-materialization; when both stages reject an input, the shared `Budget` or
-`Quantity` error is returned first. Version dispatch follows complete shared
-syntax, duplicate-key, and budget validation, then checks the version before
-interpreting the body. A valid unknown version is classified as
-`UnsupportedVersion`; malformed, duplicate-key, or over-budget input retains
-its shared decoder error. This is the T3 phase boundary.
+The Metadata, Schema, and Filter slice decoders share one admission stage. It
+first attempts to materialize the complete unique-key JSON source tree under
+the shared JSON limits. On success, version dispatch follows complete shared
+syntax, duplicate-key, and budget validation. A legal unknown version is
+classified as `UnsupportedVersion` before its body is interpreted. A V1
+version proceeds to its metadata, schema, or filter seed, which enforces the
+corresponding domain limits after source-tree materialization. Domain limits
+therefore cannot prevent that materialization.
+
+If materialization fails, admission starts an independent decode session with
+the same limits and rechecks the original input using a version seed that
+ignores body values. This seed still enforces complete syntax, duplicate-key,
+and shared-budget validation. A recheck syntax or budget error takes
+precedence; if the recheck succeeds, admission preserves the initial
+materialization error. This extra admission pass is limited to the
+materialization-error path. Initial errors that are not materialization errors
+are returned directly. When a domain seed fails after successful admission,
+the existing same-limit seed replay recovers the structured decoder
+diagnostic. Consequently, malformed, duplicate-key, or over-budget input is
+rejected before version classification or V1 domain checks.
 
 `MetadataLimitsBuilder::build` and `MetadataLimits::validate` return
 `MetadataResult`, with invalid configuration represented by
@@ -115,37 +125,45 @@ change does not alter the V1 wire format or serialized values.
 
 ### Dedicated metadata JSON helpers
 
-The dedicated metadata slice decoder first materializes a unique-key JSON
-source tree under the shared JSON budgets, then applies the wire seed and
-converts values into the metadata domain representation. This path preserves
-native number events when `serde_json/arbitrary_precision` is enabled. Rejected
-charges are not applied; accepted input-byte charges remain on failure, while
-source-value charges commit after the wire seed succeeds and before later
-domain conversion. Domain deserialization errors may no longer retain original
-source coordinates. The current unique-key decoder has no additional fixed
-127-container limit; the configured generic JSON depth budget still applies.
-These are implementation details, not API or performance guarantees. Generic
-Serde seeds continue to depend on the events supplied by their outer
+The dedicated metadata slice decoder uses the shared admission stage above,
+then applies version dispatch and the metadata wire seed to the admitted tree
+before converting values into the metadata domain representation. This path
+preserves native number events when `serde_json/arbitrary_precision` is
+enabled. The seed replay on a domain deserialization failure can recover the
+shared decoder's structured diagnostics; those errors may no longer retain
+original source coordinates. The current unique-key decoder has no additional
+fixed 127-container limit; the configured generic JSON depth budget still
+applies. These are implementation details, not API or performance guarantees.
+Generic Serde seeds continue to depend on the events supplied by their outer
 deserializer.
 
-The dedicated filter JSON decoder first scans and materializes the complete
-unique-key JSON source tree under the shared JSON decode budgets. Its domain
-seed then checks receiver AST and membership limits while constructing the
-filter. Tightening `FilterLimits` does not stop source-tree materialization;
+The dedicated filter JSON decoder uses the shared admission stage above, then
+its domain seed checks receiver AST and membership limits while constructing
+the filter. Tightening `FilterLimits` does not stop source-tree materialization;
 configure both the generic JSON budgets and domain limits. This materialization
 contract applies to the dedicated JSON decoder, not to arbitrary
 `serde::Deserialize` deserializers.
 
-The `time` feature maps `qubit_value::Value` variants `Date`, `Time`,
-`DateTime`, and `Instant` to `time::Date`, `time::Time`,
-`time::PrimitiveDateTime`, and `time::UtcDateTime`. Wire output restores the
-legacy Chrono-compatible fractional precision (shortest exact 3, 6, or 9
-digits), while accepting precisely generated trimmed forms from the initial
-0.8 writer. Values not representable by the current `time` types remain
-rejected. Migration of persisted values is an application responsibility:
-read and preserve with a legacy reader, convert only under an explicit
-business-semantic rule, then re-encode; retain the legacy reader when faithful
-conversion is unavailable.
+The `time` feature maps `chrono::NaiveDate`, `chrono::NaiveTime`,
+`chrono::NaiveDateTime`, and `chrono::DateTime<Utc>` to `time::Date`,
+`time::Time`, `time::PrimitiveDateTime`, and `time::UtcDateTime`, carried by
+the existing `Date`, `Time`, `DateTime`, and `Instant` variants. The V1
+envelope and variant names do not change. Canonical fractional seconds retain
+the old Chrono spelling: the shortest exact precision is 3, 6, or 9 digits;
+whole seconds omit the fraction. The initial 0.8 writer trimmed trailing
+zeroes, so its exact short forms remain readable and are canonicalized on
+write (`.8` becomes `.800`). This does not imply that fractions longer than 9
+digits are accepted.
+
+The current runtime rejects historical leap seconds such as `12:34:60`; the V1
+wire grammar also rejects signed expanded years such as `+10000-01-01`. Both
+cases must remain errors unless the application defines a meaning-preserving
+conversion. A still older faulty writer may have lost leading zeroes in
+fractional seconds. Such output can be indistinguishable from a valid, shorter
+fraction, so never repair it from the text alone. Persisted-value migration
+belongs to the application: preserve the original payload with a legacy
+reader, convert only with authoritative source data or a trusted repair rule,
+and retain the legacy path when the original value cannot be recovered.
 
 ## Three-valued filter semantics
 

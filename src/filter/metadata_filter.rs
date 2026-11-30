@@ -240,16 +240,18 @@ impl MetadataFilter {
     /// input or lexical JSON errors. Shared decoder failures such as invalid
     /// UTF-8, unexpected top-level types, or deserialization failures return
     /// `Decode`.
-    /// The complete unique-key source is first materialized under the shared
-    /// JSON budgets; the filter seed then applies AST and membership limits.
-    /// Version dispatch follows shared syntax, duplicate-key, and budget
-    /// validation, but precedes interpretation of the V1 body.
-    /// The complete unique-key JSON source tree is first materialized under
-    /// the shared JSON decode budgets. The domain seed then checks receiver AST
-    /// and membership limits while constructing the filter. Receiver AST or
-    /// filter-contract failures return `Filter`; tightening `FilterLimits`
-    /// does not stop the preceding source-tree materialization, so configure
-    /// both the generic JSON budgets and domain limits.
+    ///
+    /// The complete unique-key source tree is materialized under shared JSON
+    /// budgets before the filter seed checks receiver AST and membership
+    /// limits. Tightening `FilterLimits` does not stop that materialization, so
+    /// configure both generic JSON budgets and domain limits. A legal unknown
+    /// version is classified after shared syntax, duplicate-key, and budget
+    /// validation but before the V1 body is interpreted. If initial tree
+    /// materialization fails, the decoder rechecks the input in an independent
+    /// session with the same limits; a syntax or budget error from that
+    /// recheck takes precedence, otherwise the original materialization error
+    /// is retained. This admission recheck runs only for materialization
+    /// errors.
     #[cfg(feature = "json")]
     #[inline]
     pub fn decode_json_slice(input: &[u8]) -> Result<Self, crate::MetadataWireDecodeError> {
@@ -257,15 +259,18 @@ impl MetadataFilter {
     }
 
     /// Decodes a strict metadata-filter JSON envelope after validating the
-    /// shared metadata limits. The complete unique-key JSON source tree is
-    /// first materialized under the shared JSON decode budgets. The domain
-    /// seed then checks receiver AST and membership limits while constructing
-    /// the filter. Tightening `receiver_filter_limits` does not stop the
-    /// preceding source-tree materialization, so configure both the generic
-    /// JSON budgets and domain limits. The version is checked before the V1
-    /// body is decoded, but only after the complete source passes shared JSON
-    /// syntax, duplicate-key, and budget checks; those shared failures take
-    /// precedence over unsupported-version classification.
+    /// shared metadata limits. The complete unique-key source tree is
+    /// materialized under shared JSON decode budgets before the domain seed
+    /// checks receiver AST and membership limits. Tightening
+    /// `receiver_filter_limits` does not stop that materialization, so
+    /// configure both generic JSON budgets and domain limits. A legal unknown
+    /// version is classified after shared syntax, duplicate-key, and budget
+    /// validation but before the V1 body is interpreted. If initial tree
+    /// materialization fails, the decoder rechecks the input in an independent
+    /// session with the same limits; a syntax or budget error from that
+    /// recheck takes precedence, otherwise the original materialization error
+    /// is retained. This admission recheck runs only for materialization
+    /// errors.
     ///
     /// # Parameters
     ///

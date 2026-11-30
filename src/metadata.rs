@@ -151,7 +151,14 @@ impl Metadata {
     /// the shared JSON decode budgets. The metadata wire seed then enforces
     /// metadata entry and key limits while constructing the domain value.
     /// Version dispatch occurs after shared syntax, duplicate-key, and budget
-    /// validation, but before the V1 body is interpreted.
+    /// validation. A legal unknown version returns
+    /// [`crate::MetadataWireDecodeError::UnsupportedVersion`] before the body
+    /// or V1 domain limits are interpreted. If initial tree
+    /// materialization fails, the decoder rechecks the input in an independent
+    /// session with the same limits; a syntax or budget error from that
+    /// recheck takes precedence, otherwise the original materialization error
+    /// is retained. This admission recheck runs only for materialization
+    /// errors.
     ///
     /// # Parameters
     ///
@@ -190,9 +197,15 @@ impl Metadata {
     /// the shared JSON decode budgets. The metadata wire seed then enforces
     /// metadata entry and key limits while constructing the domain value.
     /// A shared budget failure therefore takes precedence when both stages
-    /// would reject the input. The decoder checks the version before decoding
-    /// the V1 body, but only after the complete JSON source has passed shared
-    /// syntax, duplicate-key, and budget checks.
+    /// would reject the input. A legal unknown version returns
+    /// `UnsupportedVersion` before its body or V1 domain limits are
+    /// interpreted, and only after the complete JSON source has passed shared
+    /// syntax, duplicate-key, and budget checks. If initial tree
+    /// materialization fails, the decoder rechecks the input in an independent
+    /// session with the same limits; a syntax or budget error from that
+    /// recheck takes precedence, otherwise the original materialization error
+    /// is retained. This admission recheck runs only for materialization
+    /// errors.
     ///
     /// # Parameters
     ///

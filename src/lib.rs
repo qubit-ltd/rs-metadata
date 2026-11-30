@@ -97,10 +97,32 @@
 //! for configuration and writer behavior. Writer helpers buffer the complete
 //! document; a destination I/O error may leave a written prefix.
 //! The dedicated decoder first admits and materializes the complete unique-key
-//! JSON source under shared JSON budgets. Metadata entry/key, schema field/key,
-//! and filter AST/membership limits are then applied by their domain seeds.
-//! Version dispatch occurs after shared syntax, duplicate-key, and budget
-//! validation, but before a versioned body is interpreted.
+//! JSON source under shared JSON budgets. After admission, a legal unknown
+//! version is classified as unsupported before its body is interpreted. V1
+//! metadata entry/key, schema field/key, and filter AST/membership limits are
+//! then applied by their domain seeds. If source-tree
+//! materialization fails, an independent session with the same limits rechecks
+//! the complete input so later syntax or shared-budget errors take precedence;
+//! if rechecking succeeds, the original materialization error is retained.
+//! This admission recheck runs only for materialization errors. Domain seed
+//! failures retain their existing same-limit replay for structured diagnostics.
+//!
+//! ## Temporal V1 migration
+//!
+//! The `time` feature maps `chrono::NaiveDate`, `chrono::NaiveTime`,
+//! `chrono::NaiveDateTime`, and `chrono::DateTime<Utc>` to `time::Date`,
+//! `time::Time`, `time::PrimitiveDateTime`, and `time::UtcDateTime` through the
+//! existing `qubit_value::Value` variants. The V1 envelope is unchanged.
+//! Canonical fractional seconds use the former Chrono precision (the shortest
+//! exact 3, 6, or 9 digits); the initial 0.8 writer's exact trailing-zero-trimmed
+//! forms remain readable and are canonicalized on write (`.8` becomes `.800`).
+//! This does not include fractions longer than 9 digits. Historical leap
+//! seconds and signed expanded-year wire spellings are rejected. For persisted
+//! values, preserve the source payload with a legacy reader and convert only
+//! under a rule that preserves business meaning. Lossy output from an older
+//! faulty writer cannot be repaired from a short fraction alone; retain the
+//! legacy read path unless authoritative source data or a trusted repair rule
+//! is available.
 //!
 //! ```rust
 //! # #[cfg(feature = "filter")]
