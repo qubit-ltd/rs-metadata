@@ -3,7 +3,39 @@ set -euo pipefail
 
 project_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 package_tmp=$(mktemp -d)
-trap 'rm -rf -- "$package_tmp"' EXIT
+config_file="$project_root/.cargo/config.toml"
+created_config=false
+cleanup() {
+    rm -rf -- "$package_tmp"
+    if [[ "$created_config" == true ]]; then
+        rm -- "$config_file"
+        rmdir -- "$(dirname "$config_file")" 2>/dev/null || true
+    fi
+}
+trap cleanup EXIT
+
+if [[ -e "$config_file" || -L "$config_file" ]]; then
+    [[ ! -L "$config_file" && -f "$config_file" ]] || {
+        echo "error: existing $config_file must be a regular non-symlink file" >&2
+        exit 2
+    }
+    grep -F -- 'qubit-datatype = { path = "../rs-datatype" }' "$config_file" >/dev/null || {
+        echo "error: existing $config_file lacks the local qubit-datatype patch" >&2
+        exit 2
+    }
+    grep -F -- 'qubit-value = { path = "../rs-value" }' "$config_file" >/dev/null || {
+        echo "error: existing $config_file lacks the local qubit-value patch" >&2
+        exit 2
+    }
+else
+    mkdir -p -- "$(dirname "$config_file")"
+    cat > "$config_file" <<'TOML'
+[patch.crates-io]
+qubit-datatype = { path = "../rs-datatype" }
+qubit-value = { path = "../rs-value" }
+TOML
+    created_config=true
+fi
 
 python3 -c 'import sys; raise SystemExit(sys.version_info < (3, 12))' || {
     echo "error: Python 3.12 or later is required to safely extract the package" >&2

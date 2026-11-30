@@ -104,8 +104,8 @@ awk -F '\t' '
     END { if (NR != 5) exit 1 }
 ' "$FAKE_CARGO_LOG" || { echo "Cargo invocation was not isolated or missing required arguments" >&2; exit 1; }
 [[ ! -e "$(cat "$FAKE_LOCK_PATH")" ]] || { echo "producer Cargo.lock was not removed" >&2; exit 1; }
-rg -F "qubit-datatype = { path = \"$FAKE_DATATYPE_PATH\" }" "$FAKE_CONFIG_COPY" >/dev/null || { echo "missing local qubit-datatype patch" >&2; exit 1; }
-rg -F "qubit-value = { path = \"$FAKE_VALUE_PATH\" }" "$FAKE_CONFIG_COPY" >/dev/null || { echo "missing local qubit-value patch" >&2; exit 1; }
+grep -F -- "qubit-datatype = { path = \"$FAKE_DATATYPE_PATH\" }" "$FAKE_CONFIG_COPY" >/dev/null || { echo "missing local qubit-datatype patch" >&2; exit 1; }
+grep -F -- "qubit-value = { path = \"$FAKE_VALUE_PATH\" }" "$FAKE_CONFIG_COPY" >/dev/null || { echo "missing local qubit-value patch" >&2; exit 1; }
 
 for scenario in path git other-registry missing-value missing-redact; do
     : > "$FAKE_CARGO_LOG"
