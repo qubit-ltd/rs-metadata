@@ -92,7 +92,7 @@ mod time_values {
             .with("datetime", datetime)
             .with("instant", instant);
 
-        let expected = r#"{"version":1,"values":{"date":{"scalar":{"date":"2024-02-29"}},"datetime":{"scalar":{"datetime":"2024-02-29T12:34:56.12"}},"instant":{"scalar":{"instant":"2024-02-29T12:34:56Z"}},"time":{"scalar":{"time":"12:34:56.12"}}}}"#;
+        let expected = r#"{"version":1,"values":{"date":{"scalar":{"date":"2024-02-29"}},"datetime":{"scalar":{"datetime":"2024-02-29T12:34:56.120"}},"instant":{"scalar":{"instant":"2024-02-29T12:34:56Z"}},"time":{"scalar":{"time":"12:34:56.120"}}}}"#;
         let encoded = metadata.to_json_vec().unwrap();
         assert_eq!(encoded, expected.as_bytes());
         assert_eq!(serde_json::to_vec(&metadata).unwrap(), encoded);

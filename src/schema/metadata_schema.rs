@@ -60,12 +60,12 @@ use crate::wire::MetadataSchemaWireV1;
 #[cfg(feature = "json")]
 use crate::wire::MetadataSchemaWireV1Seed;
 #[cfg(feature = "json")]
-use crate::wire::decode_from_unique_tree_or_replay;
-#[cfg(feature = "json")]
 use crate::wire::MetadataWireVersionSeed;
 use crate::wire::StrictStringMap;
 #[cfg(feature = "json")]
 use crate::wire::StrictStringMapSeed;
+#[cfg(feature = "json")]
+use crate::wire::decode_from_unique_tree_or_replay;
 
 /// Schema for metadata fields.
 ///
@@ -235,12 +235,9 @@ impl MetadataSchema {
         let document = decoder
             .decode_value_utf8(input)
             .map_err(crate::MetadataWireDecodeError::from)?;
-        let version = decode_from_unique_tree_or_replay(
-            document.as_value(),
-            input,
-            limits.json_decode(),
-            || MetadataWireVersionSeed,
-        )
+        let version = decode_from_unique_tree_or_replay(document.as_value(), input, limits.json_decode(), || {
+            MetadataWireVersionSeed
+        })
         .map_err(crate::MetadataWireDecodeError::from)?;
         if version != METADATA_SCHEMA_WIRE_VERSION_V1 {
             return Err(crate::MetadataWireDecodeError::UnsupportedVersion {
@@ -249,17 +246,12 @@ impl MetadataSchema {
             });
         }
         let error_slot = Rc::new(RefCell::new(None));
-        let wire = decode_from_unique_tree_or_replay(
-            document.as_value(),
-            input,
-            limits.json_decode(),
-            || {
-                MetadataSchemaWireV1Seed::new(
-                    StrictStringMapSeed::new(limits.max_schema_fields(), limits.max_key_bytes())
-                        .with_error_slot(Rc::clone(&error_slot)),
-                )
-            },
-        )
+        let wire = decode_from_unique_tree_or_replay(document.as_value(), input, limits.json_decode(), || {
+            MetadataSchemaWireV1Seed::new(
+                StrictStringMapSeed::new(limits.max_schema_fields(), limits.max_key_bytes())
+                    .with_error_slot(Rc::clone(&error_slot)),
+            )
+        })
         .map_err(|error| {
             error_slot.borrow_mut().take().map_or_else(
                 || Into::<crate::MetadataWireDecodeError>::into(error),

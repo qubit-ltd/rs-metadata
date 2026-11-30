@@ -160,9 +160,8 @@ fn test_schema_decode_checks_shared_source_budget_before_field_limit() {
         .max_schema_fields(1)
         .build()
         .expect("limits should build");
-    let shared_error =
-        MetadataSchema::decode_json_slice_with_limits(input, shared_and_domain_limits)
-            .expect_err("source-tree nesting should exceed the shared JSON budget");
+    let shared_error = MetadataSchema::decode_json_slice_with_limits(input, shared_and_domain_limits)
+        .expect_err("source-tree nesting should exceed the shared JSON budget");
     assert!(matches!(shared_error, MetadataWireDecodeError::Budget(_)));
 
     let domain_error = MetadataSchema::decode_json_slice_with_limits(
@@ -191,24 +190,17 @@ fn test_filter_decode_checks_shared_source_budget_before_ast_limit() {
         .max_depth(1)
         .build()
         .expect("filter limit should build");
-    let shared_error = MetadataFilter::decode_json_slice_with_limits(
-        &input,
-        depth_limit(1),
-        receiver_ast_limit,
-    )
-    .expect_err("source-tree nesting should exceed the shared JSON budget");
+    let shared_error = MetadataFilter::decode_json_slice_with_limits(&input, depth_limit(1), receiver_ast_limit)
+        .expect_err("source-tree nesting should exceed the shared JSON budget");
     assert!(matches!(shared_error, MetadataWireDecodeError::Budget(_)));
 
     let receiver_limits = FilterLimits::builder()
         .max_depth(1)
         .build()
         .expect("filter limit should build");
-    let domain_error = MetadataFilter::decode_json_slice_with_limits(
-        &input,
-        MetadataLimits::default(),
-        receiver_limits,
-    )
-    .expect_err("nested expression should exceed the receiver AST limit");
+    let domain_error =
+        MetadataFilter::decode_json_slice_with_limits(&input, MetadataLimits::default(), receiver_limits)
+            .expect_err("nested expression should exceed the receiver AST limit");
     assert!(matches!(
         domain_error,
         MetadataWireDecodeError::Filter(MetadataError::FilterLimitExceeded {
