@@ -83,6 +83,13 @@ The crate declares `filter`, `schema`, `time`, `big-integer`, `big-decimal`,
 `big-number`, `url`, `json`, and `all`. `all` enables the declared optional
 value families and JSON support.
 
+The `time` feature maps `qubit_value::Value` temporal variants to
+`time::Date`, `time::Time`, `time::PrimitiveDateTime`, and
+`time::UtcDateTime` (`Date`, `Time`, `DateTime`, and `Instant`). Applications
+that use the wire format should retain the `time` feature on both
+`qubit-metadata` and any direct `qubit-value` dependency that constructs these
+values.
+
 For an explicit metadata-only declaration, disable default features:
 
 ```toml
@@ -92,6 +99,22 @@ qubit-metadata = { version = "0.8", default-features = false }
 
 This is equivalent to the core-only default today and documents the intended
 feature boundary for applications that manage feature flags centrally.
+
+### Temporal wire migration
+
+The `time` feature keeps the V1 envelope and Rust value types. Its canonical
+temporal text uses the shortest exact fractional precision of 3, 6, or 9 digits
+(whole seconds omit the fraction). The decoder also accepts the initial 0.8
+writer's precisely generated trimmed forms and canonicalizes them on re-encode.
+Values the current `time` types cannot represent faithfully, including legacy
+leap seconds and out-of-range extended years, remain unsupported.
+
+For persisted data that may contain such values, use a legacy reader to read
+and preserve the original payload before upgrading. Convert it only when the
+application can state and preserve the intended business meaning, then encode
+the converted value with the new writer. If conversion would lose meaning,
+retain the original payload and continue reading it through the legacy path.
+The library cannot choose a correct semantic conversion for the application.
 
 ## Core workflow
 
@@ -543,11 +566,16 @@ before JSON parsing.
 
 `MetadataSchema` and `MetadataFilter` provide corresponding bounded JSON
 decoders. Filter decoding additionally accepts receiver-controlled
-`FilterLimits`. The explicit filter JSON decoder first materializes the
-complete unique-key JSON source tree under the shared JSON decode budgets. Its
-domain seed then checks receiver AST and membership limits while constructing
-the filter. Tightening `FilterLimits` does not stop the preceding source-tree
-materialization, so configure both the generic JSON budgets and domain limits.
+`FilterLimits`. Each decoder first parses and materializes the complete
+unique-key JSON source tree under shared JSON budgets. Its domain seed then
+checks metadata entry/key, schema field/key, or filter AST/membership limits
+while constructing the object. If both stages would reject an input, a shared
+budget error is returned first. Version dispatch also follows complete shared
+syntax, duplicate-key, and budget validation: a legal unknown version is
+classified before its body is interpreted, while malformed or over-budget
+input retains the shared decoder error. Tightening `FilterLimits` does not
+stop source-tree materialization, so configure both generic JSON budgets and
+domain limits.
 Filter limits are transient receiver-side policy and are not serialized. Individual JSON strings
 and embedded value payloads may still require temporary allocations bounded by
 the outer input-byte limit. Generic `serde::Deserialize` remains intended for

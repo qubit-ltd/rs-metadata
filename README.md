@@ -68,6 +68,14 @@ declaring schema field types, and `qubit-value` when constructing `Value`
 operands directly. Depend on `qubit-budget` directly when customizing the
 directional JSON limit profiles.
 
+With `time` enabled, `qubit_value::Value` supports `time::Date`,
+`time::Time`, `time::PrimitiveDateTime`, and `time::UtcDateTime` (the
+`Date`, `Time`, `DateTime`, and `Instant` variants). If upgrading stored
+temporal V1 values, first read and preserve the original payload with a legacy
+reader. Convert it only when the application can preserve its intended
+meaning, then re-encode it; keep the legacy read path for values that cannot be
+represented faithfully. See the [temporal migration notes](doc/user_guide.md#temporal-wire-migration).
+
 
 ## What it provides
 
@@ -123,9 +131,11 @@ serialization errors remain `Json`.
 
 Use bounded slice decoding for complete untrusted JSON input. Decode and encode
 profiles are independent, and metadata domain limits do not replace the shared
-JSON traversal budget. See the [bounded JSON guide](doc/user_guide.md#bounded-json-decoding)
+JSON traversal budget. The complete source tree is admitted under that shared
+budget first; metadata entries/keys, schema fields/keys, and filter AST and
+membership limits are checked afterward by the domain seeds. See the [bounded JSON guide](doc/user_guide.md#bounded-json-decoding)
 for configuration and calls, and [Resource and trust boundaries](doc/design.md#resource-and-trust-boundaries)
-for implementation accounting and materialization details.
+for stage and version-dispatch details.
 
 ## Important boundaries
 

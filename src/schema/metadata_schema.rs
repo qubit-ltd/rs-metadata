@@ -167,6 +167,12 @@ impl MetadataSchema {
     /// Decodes a strict metadata-schema JSON envelope using the metadata
     /// profile.
     ///
+    /// The complete unique-key JSON source tree is first materialized under
+    /// the shared JSON decode budgets. The schema wire seed then enforces
+    /// schema field and key limits while constructing the domain value.
+    /// Version dispatch occurs after shared syntax, duplicate-key, and budget
+    /// validation, but before the V1 body is interpreted.
+    ///
     /// # Parameters
     ///
     /// * `input` - Complete untrusted JSON input.
@@ -191,6 +197,14 @@ impl MetadataSchema {
 
     /// Decodes a strict metadata-schema JSON envelope after applying
     /// `limits`.
+    ///
+    /// The complete unique-key JSON source tree is first materialized under
+    /// the shared JSON decode budgets. The schema wire seed then enforces
+    /// schema field and key limits while constructing the domain value. A
+    /// shared budget failure therefore takes precedence when both stages
+    /// would reject the input. The decoder checks the version before decoding
+    /// the V1 body, but only after the complete JSON source has passed shared
+    /// syntax, duplicate-key, and budget checks.
     ///
     /// # Parameters
     ///

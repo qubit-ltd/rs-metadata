@@ -33,6 +33,9 @@
 //! - Enable `filter` for composable filter expressions and their public types
 //! - Enable `schema` (which includes `filter`) for field definitions and
 //!   validation APIs
+//! - Enable `time` to store `time::Date`, `time::Time`,
+//!   `time::PrimitiveDateTime`, and `time::UtcDateTime` values through
+//!   `qubit_value::Value`
 //! - Enable `json` for bounded JSON-slice decoding and buffered encoding; JSON
 //!   APIs for schemas and filters also require their respective features
 //! - Error type: [`MetadataError`] — structured failure reporting for reads,
@@ -93,6 +96,11 @@
 //! and [bounded JSON encoding guide](https://github.com/qubit-ltd/rs-metadata/blob/main/doc/user_guide.md#bounded-json-encoding)
 //! for configuration and writer behavior. Writer helpers buffer the complete
 //! document; a destination I/O error may leave a written prefix.
+//! The dedicated decoder first admits and materializes the complete unique-key
+//! JSON source under shared JSON budgets. Metadata entry/key, schema field/key,
+//! and filter AST/membership limits are then applied by their domain seeds.
+//! Version dispatch occurs after shared syntax, duplicate-key, and budget
+//! validation, but before a versioned body is interpreted.
 //!
 //! ```rust
 //! # #[cfg(feature = "filter")]
