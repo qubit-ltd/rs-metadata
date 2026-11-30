@@ -60,11 +60,14 @@ qubit-datatype = "0.16"
 `all`。声明 schema 字段类型时直接依赖 `qubit-datatype`；直接构造 `Value` 操作数时依赖
 `qubit-value`；定制定向 JSON limits 时直接依赖 `qubit-budget`。
 
-启用 `time` 后，`qubit_value::Value` 支持 `time::Date`、`time::Time`、
-`time::PrimitiveDateTime` 和 `time::UtcDateTime`，对应 `Date`、`Time`、`DateTime` 与
-`Instant` 值。升级已有的 temporal V1 数据时，先用旧版 reader 读取并保留原始载荷；只有在应用
-能够保持其业务含义时才转换，然后重新编码。无法忠实表示的值应继续由旧版读取。详见[时间 wire
-迁移说明](doc/user_guide.zh_CN.md#时间-wire-迁移)。
+启用 `time` 后，`qubit_value::Value` 使用 `time::Date`、`time::Time`、
+`time::PrimitiveDateTime` 和 `time::UtcDateTime`（对应 `Date`、`Time`、`DateTime` 和
+`Instant`）。这四种类型依次替代 `chrono::NaiveDate`、`chrono::NaiveTime`、
+`chrono::NaiveDateTime` 和 `chrono::DateTime<Utc>`。V1 wire 格式不变：规范小数秒沿用
+Chrono 兼容格式，使用最短的精确 3、6 或 9 位；decoder 也接受初版 0.8 writer 精确裁掉末尾零的形式
+（例如 `.8` 会在写出时规范化为 `.800`）。这不表示可读取超过 9 位的小数。旧闰秒和带符号的扩展年份
+仍不符合当前 wire 契约。迁移持久化值时应保留原始载荷；新类型或 V1 语法无法表示的值继续走旧版 reader。
+不能只凭较短的时间文本推断并修补有损旧输出。详见[时间 wire 迁移说明](doc/user_guide.zh_CN.md#时间-wire-迁移)。
 
 
 ## 提供的能力
@@ -113,8 +116,10 @@ Metadata 和 schema 的有界 JSON 编码遇到 V1 wire 限额时，会返回
 `Json` 的调用方应改为匹配 `Domain` 并读取结构化字段；普通 Serde 序列化错误仍为 `Json`。
 
 完整的不可信 JSON 输入应使用有界 slice 解码。解码和编码 profile 相互独立，metadata
-领域限制不能替代共享 JSON 遍历预算。完整源树先在共享预算下解析和物化，之后由领域 seed 检查
-metadata 条目/key、schema 字段/key 以及 filter AST 和集合成员限制。配置与调用见[有界 JSON 用户指南](doc/user_guide.zh_CN.md#有界-json-解码)，
+领域限制不能替代共享 JSON 遍历预算。成功接纳时，decoder 会在共享 limits 下物化完整的唯一键源树；
+随后先分类合法的未知版本，再由 V1 的 metadata、schema 或 filter 领域 seed 执行各自限制。如果源树物化
+本身失败，decoder 会在独立会话中使用同一组 limits 重查输入，让后续语法或预算错误维持原有优先级；
+额外扫描只发生在这条失败路径。配置与调用见[有界 JSON 用户指南](doc/user_guide.zh_CN.md#有界-json-解码)，
 阶段和版本分派细节见[资源与信任边界](doc/design.zh_CN.md#资源与信任边界)。
 
 ## 重要边界

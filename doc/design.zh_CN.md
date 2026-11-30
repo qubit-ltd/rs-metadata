@@ -62,11 +62,16 @@ filter 的 `options` 同样要求恰含 `numeric_comparison_policy` 的对象；
 默认 profile 包含 byte、depth、node、sequence/map、string/key/number/payload 以及领域限制。
 内存中的 metadata 本身不设这些 wire 上限；V1 wire map 会执行规范的条目数和 key 长度限制。
 
-Metadata、Schema 和 Filter 专用 decoder 都先在共享 JSON 预算下构造完整的唯一键源树，再由领域 seed
-构造对应对象。因此，metadata 条目/key、schema 字段/key、filter AST/membership 限制无法阻止前一阶段的
-源树物化；如果两阶段都会拒绝输入，会先返回共享 `Budget` 或 `Quantity` 错误。版本分派发生在完整输入通过
-共享语法、重复键和预算检查之后，并在解释主体之前检查版本。因此，合法且未超预算的未知版本返回
-`UnsupportedVersion`；格式错误、重复键或超预算输入保留共享 decoder 错误。这就是 T3 明确的阶段边界。
+Metadata、Schema 和 Filter slice decoder 共用一个接纳阶段：首先尝试在共享 JSON limits 下物化完整的
+唯一键源树。成功后，版本分派发生在完整输入通过共享语法、重复键和预算检查之后。合法的未知版本会在
+解释主体前归类为 `UnsupportedVersion`；V1 则继续交给 metadata、schema 或 filter seed，在源树物化之后
+执行相应的领域限制。因此，领域限制无法阻止源树物化。
+
+如果源树物化失败，接纳阶段会创建独立 decoder session，在原输入上用同一组 limits 和忽略主体值的版本
+seed 重查。该 seed 仍会检查完整语法、重复键和共享预算。重查发现语法或预算错误时优先返回；若重查通过，
+则保留最初的物化错误。这项额外接纳扫描仅用于物化错误路径；其他类型的首阶段错误直接返回。成功接纳后，
+若领域 seed 解码失败，沿用既有的同限额 seed 重放以恢复结构化 decoder 诊断。因此，格式错误、重复键或
+超预算输入都早于版本分类和 V1 领域校验被拒绝。
 
 `MetadataLimitsBuilder::build` 和 `MetadataLimits::validate` 返回
 `MetadataResult`；无效配置由
@@ -80,18 +85,22 @@ Rust 源码兼容性变更：应返回 `MetadataResult`，或使用可通过 `?`
 
 ### 专用 metadata JSON helper
 
-专用 metadata slice decoder 首先在共享 JSON 预算下物化无重复键的 JSON 源树，再应用 wire
-seed 并将值转换为 metadata 领域表示。启用 `serde_json/arbitrary_precision` 时，此路径仍保留
-原生数字事件。被拒绝的 charge 不应用；失败时已接受的输入字节计费保留，源值计费则在 wire
-seed 成功后、后续领域转换前提交。领域反序列化错误可能不再保留原始源码坐标。当前
-unique-key decoder 没有额外固定的 127 层容器上限，但仍受配置的通用 JSON 深度预算约束。
-这些属于实现细节，不是 API 或性能保证。通用 Serde seed 仍依赖外层 deserializer 提供的事件。
+专用 metadata slice decoder 先执行上述共享接纳阶段，再做版本分派，并将 metadata wire seed 应用于已接纳的
+源树，随后才转换成 metadata 领域表示。启用 `serde_json/arbitrary_precision` 时，该路径仍保留原生数字事件。
+领域反序列化失败时，seed 重放可恢复共享 decoder 的结构化诊断；这些错误可能不再保留原始源码坐标。当前
+unique-key decoder 没有额外固定的 127 层容器上限，但仍受配置的通用 JSON 深度预算约束。这些属于实现细节，
+不是 API 或性能保证。通用 Serde seed 仍依赖外层 deserializer 提供的事件。
 
-启用 `time` 后，`qubit_value::Value` 的 `Date`、`Time`、`DateTime` 和 `Instant` 分别对应
-`time::Date`、`time::Time`、`time::PrimitiveDateTime` 和 `time::UtcDateTime`。Wire 输出恢复旧
-Chrono 兼容的小数精度规则（最短的精确 3、6 或 9 位），并接受 0.8 初版 writer 精确生成的裁尾形式。
-当前 `time` 类型无法表示的值仍会被拒绝。持久化数据的迁移由应用负责：先通过旧版 reader 读取并保留载荷，
-只有在有明确业务语义规则时才转换并重新编码；无法忠实转换时继续使用旧 reader。
+启用 `time` 后，`chrono::NaiveDate`、`chrono::NaiveTime`、`chrono::NaiveDateTime` 和
+`chrono::DateTime<Utc>` 分别映射到 `time::Date`、`time::Time`、`time::PrimitiveDateTime` 和
+`time::UtcDateTime`，保存在既有的 `Date`、`Time`、`DateTime` 和 `Instant` 变体中。V1 envelope 和变体名不变。
+规范小数秒沿用旧 Chrono 格式：能精确表达数值的最短 3、6 或 9 位；整秒不带小数。0.8 初版 writer 会裁掉
+末尾零，因此精确短形式仍可读取，并在写出时规范化（`.8` 变为 `.800`）。这不代表 decoder 接受超过 9 位的小数。
+
+当前运行时会拒绝旧闰秒（例如 `12:34:60`）；V1 wire 语法也会拒绝带符号的扩展年份（例如 `+10000-01-01`）。
+除非应用定义了保留原意的转换规则，否则这些输入必须保持错误。更早的有缺陷 writer 可能丢掉小数秒前导零，
+但生成的短文本也可能是另一个合法的小数，因此不能只按文本推断并修复。持久化数据由应用迁移：通过旧 reader
+保留原始载荷，只根据权威原始值或可信修复规则转换；无法恢复原值时继续走旧版读取路径。
 
 专用 filter JSON decoder 首先在共享 JSON 解码预算下扫描并物化完整的唯一键 JSON 源树，然后
 由领域 seed 在构造 filter 时检查接收方 AST 和 membership 限制。收紧 `FilterLimits` 不会停止

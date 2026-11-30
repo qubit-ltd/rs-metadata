@@ -83,12 +83,47 @@ The crate declares `filter`, `schema`, `time`, `big-integer`, `big-decimal`,
 `big-number`, `url`, `json`, and `all`. `all` enables the declared optional
 value families and JSON support.
 
-The `time` feature maps `qubit_value::Value` temporal variants to
-`time::Date`, `time::Time`, `time::PrimitiveDateTime`, and
-`time::UtcDateTime` (`Date`, `Time`, `DateTime`, and `Instant`). Applications
-that use the wire format should retain the `time` feature on both
-`qubit-metadata` and any direct `qubit-value` dependency that constructs these
-values.
+The `time` feature maps former Chrono inputs to these `qubit_value::Value`
+variants and runtime types:
+
+| Former Chrono type | Value variant | Current `time` type |
+| --- | --- | --- |
+| `chrono::NaiveDate` | `Date` | `time::Date` |
+| `chrono::NaiveTime` | `Time` | `time::Time` |
+| `chrono::NaiveDateTime` | `DateTime` | `time::PrimitiveDateTime` |
+| `chrono::DateTime<Utc>` | `Instant` | `time::UtcDateTime` |
+
+Enable `time` on `qubit-metadata`; if the application directly constructs
+`qubit_value::Value`, enable it on that direct `qubit-value` dependency too.
+This example stores the replacement types in metadata and round-trips them
+through the unchanged V1 envelope:
+
+```toml
+[dependencies]
+qubit-metadata = { version = "^0.8", features = ["time", "json"] }
+time = { version = "^0.3", default-features = false, features = ["std"] }
+```
+
+```rust
+use qubit_metadata::Metadata;
+use time::{Date, Month, PrimitiveDateTime, Time, UtcDateTime};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let date = Date::from_calendar_date(2024, Month::February, 29)?;
+    let clock = Time::from_hms(12, 34, 56)?;
+    let wall_time = PrimitiveDateTime::new(date, clock);
+    let instant = UtcDateTime::from_unix_timestamp(1_709_210_096)?;
+    let metadata = Metadata::new()
+        .with("date", date)
+        .with("clock", clock)
+        .with("wall_time", wall_time)
+        .with("instant", instant);
+
+    let bytes = metadata.to_json_vec()?;
+    assert_eq!(Metadata::decode_json_slice(&bytes)?, metadata);
+    Ok(())
+}
+```
 
 For an explicit metadata-only declaration, disable default features:
 
@@ -102,19 +137,31 @@ feature boundary for applications that manage feature flags centrally.
 
 ### Temporal wire migration
 
-The `time` feature keeps the V1 envelope and Rust value types. Its canonical
-temporal text uses the shortest exact fractional precision of 3, 6, or 9 digits
-(whole seconds omit the fraction). The decoder also accepts the initial 0.8
-writer's precisely generated trimmed forms and canonicalizes them on re-encode.
-Values the current `time` types cannot represent faithfully, including legacy
-leap seconds and out-of-range extended years, remain unsupported.
+The `time` feature leaves the V1 envelope and four value variants unchanged.
+Canonical fractional seconds keep the former Chrono spelling: use the
+shortest exact precision of 3, 6, or 9 digits, and omit the fraction for whole
+seconds. The initial 0.8 writer trimmed trailing zeroes; for example, `.8`
+decodes as the same fraction and is written canonically as `.800`. The decoder
+accepts precisely generated forms from that writer and canonicalizes them on
+re-encode. This compatibility does not promise support for fractions longer
+than 9 digits.
 
-For persisted data that may contain such values, use a legacy reader to read
-and preserve the original payload before upgrading. Convert it only when the
-application can state and preserve the intended business meaning, then encode
-the converted value with the new writer. If conversion would lose meaning,
-retain the original payload and continue reading it through the legacy path.
-The library cannot choose a correct semantic conversion for the application.
+Legacy leap seconds such as `12:34:60` cannot be represented by the current
+runtime and are rejected. V1 also rejects expanded signed year spellings such
+as `+10000-01-01`, even if an application runtime can represent that year.
+Neither case should be normalized to a nearby value without an explicit
+application rule.
+
+For persisted data, first use a legacy reader and preserve the original
+payload. Convert a Chrono value to the corresponding `time` type only when the
+application can preserve its business meaning, then write the canonical V1
+form. A faulty historical writer could lose leading zeroes in a fractional
+second; its short output can also be valid text for a different time, so the
+payload alone does not reveal the intended value. Repair such data only from
+the original value, trusted writer provenance plus a known repair rule, or
+authoritative business records. Otherwise retain the payload and continue
+using the legacy read path. The library cannot infer or restore lost
+information.
 
 ## Core workflow
 
@@ -566,16 +613,21 @@ before JSON parsing.
 
 `MetadataSchema` and `MetadataFilter` provide corresponding bounded JSON
 decoders. Filter decoding additionally accepts receiver-controlled
-`FilterLimits`. Each decoder first parses and materializes the complete
-unique-key JSON source tree under shared JSON budgets. Its domain seed then
-checks metadata entry/key, schema field/key, or filter AST/membership limits
-while constructing the object. If both stages would reject an input, a shared
-budget error is returned first. Version dispatch also follows complete shared
-syntax, duplicate-key, and budget validation: a legal unknown version is
-classified before its body is interpreted, while malformed or over-budget
-input retains the shared decoder error. Tightening `FilterLimits` does not
-stop source-tree materialization, so configure both generic JSON budgets and
-domain limits.
+`FilterLimits`. Each decoder uses a shared admission stage. On success it
+materializes the complete unique-key JSON source tree under shared JSON
+budgets. It then classifies a legal unknown version before interpreting a
+versioned body; for V1, the metadata, schema, or filter seed applies its domain
+limits afterward. Malformed, duplicate-key, or over-budget input is rejected
+during shared admission, before version classification or V1 domain checks.
+
+If source-tree materialization itself fails, admission creates an independent
+decode session with the same limits and rechecks the complete input using a
+seed that ignores body values. A syntax or shared-budget error from this
+recheck takes precedence; if the recheck succeeds, the original materialization
+error is retained. This extra admission scan occurs only on the materialization
+failure path. Domain seed failures retain their existing same-limit replay for
+structured diagnostics. Tightening `FilterLimits` does not stop source-tree
+materialization, so configure both generic JSON budgets and domain limits.
 Filter limits are transient receiver-side policy and are not serialized. Individual JSON strings
 and embedded value payloads may still require temporary allocations bounded by
 the outer input-byte limit. Generic `serde::Deserialize` remains intended for

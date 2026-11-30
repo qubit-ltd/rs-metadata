@@ -77,9 +77,45 @@ qubit-value = "0.14"
 
 crate 声明了 `filter`、`schema`、`time`、`big-integer`、`big-decimal`、`big-number`、
 `url`、`json` 和 `all`。`all` 会启用声明的可选值类型族和 JSON 支持。
-`time` feature 将 `qubit_value::Value` 中的时间值映射到 `time::Date`、`time::Time`、
-`time::PrimitiveDateTime` 和 `time::UtcDateTime`，对应 `Date`、`Time`、`DateTime` 与
-`Instant`。如果应用直接依赖 `qubit-value` 来构造这些值，也应在两个直接依赖上启用 `time`。
+`time` feature 把原先使用的 Chrono 类型映射到以下 `qubit_value::Value` 变体和运行时类型：
+
+| 原 Chrono 类型 | Value 变体 | 当前 `time` 类型 |
+| --- | --- | --- |
+| `chrono::NaiveDate` | `Date` | `time::Date` |
+| `chrono::NaiveTime` | `Time` | `time::Time` |
+| `chrono::NaiveDateTime` | `DateTime` | `time::PrimitiveDateTime` |
+| `chrono::DateTime<Utc>` | `Instant` | `time::UtcDateTime` |
+
+在 `qubit-metadata` 上启用 `time` 即可使用这些类型。如果应用还直接构造
+`qubit_value::Value`，也要在直接依赖的 `qubit-value` 上启用该 feature。下面的示例将新类型存入
+metadata，并通过保持不变的 V1 envelope 完成往返：
+
+```toml
+[dependencies]
+qubit-metadata = { version = "^0.8", features = ["time", "json"] }
+time = { version = "^0.3", default-features = false, features = ["std"] }
+```
+
+```rust
+use qubit_metadata::Metadata;
+use time::{Date, Month, PrimitiveDateTime, Time, UtcDateTime};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let date = Date::from_calendar_date(2024, Month::February, 29)?;
+    let clock = Time::from_hms(12, 34, 56)?;
+    let wall_time = PrimitiveDateTime::new(date, clock);
+    let instant = UtcDateTime::from_unix_timestamp(1_709_210_096)?;
+    let metadata = Metadata::new()
+        .with("date", date)
+        .with("clock", clock)
+        .with("wall_time", wall_time)
+        .with("instant", instant);
+
+    let bytes = metadata.to_json_vec()?;
+    assert_eq!(Metadata::decode_json_slice(&bytes)?, metadata);
+    Ok(())
+}
+```
 
 如果希望显式记录“只使用 metadata”的意图，可以关闭默认 feature：
 
@@ -92,13 +128,19 @@ qubit-metadata = { version = "0.8", default-features = false }
 
 ### 时间 wire 迁移
 
-`time` feature 保持 V1 envelope 和 Rust 值类型不变。规范时间文本使用可精确表达的最短小数精度：
-3、6 或 9 位；整秒不带小数部分。decoder 也接受 0.8 初版 writer 精确生成的裁尾形式，重新编码时
-会规范化。当前 `time` 类型无法忠实表示的值仍不支持，包括旧数据中的闰秒和超出可表示范围的扩展年份。
+`time` feature 不改变 V1 envelope 或四种 Value 变体。规范小数秒沿用旧 Chrono 写法：选择能精确表示
+该值的最短 3、6 或 9 位；整秒不带小数部分。0.8 初版 writer 会裁掉小数末尾的零，例如 `.8` 表示 0.8 秒；
+decoder 会接受，并在重新编码时规范化为 `.800`。此兼容范围仅覆盖初版 writer 精确生成的形式，
+不表示可以读取超过 9 位的小数。
 
-升级可能包含这些值的持久化数据时，先用旧版 reader 读取并保留原始载荷。只有应用能够明确转换规则、
-并保留业务含义时才转换，再用新 writer 编码。如果转换会改变含义，就保留原载荷，并继续通过旧版
-读取路径处理。库无法替应用决定正确的语义转换。
+旧闰秒（例如 `12:34:60`）无法由当前运行时表示，因此会被拒绝。V1 也拒绝带符号的扩展年份文本，
+例如 `+10000-01-01`，即使应用运行时可以表示该年份。没有明确的应用规则时，不应把这两类值归一化为
+相邻时间。
+
+迁移持久化数据时，先用旧版 reader 读取并保留原始载荷。只有在应用能保持业务含义时，才把 Chrono 值转成
+对应的 `time` 类型，再写为规范 V1 形式。更早的有缺陷 writer 可能丢掉小数秒的前导零；得到的短文本也可能
+是另一个合法时间，因此无法仅凭载荷推断原值。只有掌握原始值、可信的 writer 来源及已知修复规则，或其他权威
+业务记录时，才修复这类数据。否则保留载荷并继续使用旧版读取路径。库无法推断或恢复已经丢失的信息。
 
 ## 核心工作流
 
@@ -509,12 +551,15 @@ key 256 个 UTF-8 字节。`MetadataLimits` 将这些 metadata 领域限制与�
 `json_decode` 或 `json_encode` 方法替换相应的通用遍历和定向字节限制。领域限制不能超过 V1 序列化的规范
 硬上限。输入字节数会在 JSON 解析前检查。
 
-`MetadataSchema` 和 `MetadataFilter` 也提供对应的有界 JSON 解码器。Filter 解码还接受由
-接收方控制的 `FilterLimits`。三种 decoder 都先在共享 JSON 预算下解析并物化完整的唯一键源树，
-然后领域 seed 才构造对象并检查限制：metadata seed 检查条目数和 key，schema seed 检查字段数和 key，
-filter seed 检查 AST 和 membership。若两阶段都会拒绝输入，共享预算错误先返回。版本分派也在完整输入
-通过共享语法、重复键和预算检查之后进行：合法但未知的版本会在解释主体前分类；格式错误或超预算输入
-仍返回共享 decoder 错误。收紧 `FilterLimits` 不会停止源树物化，因此应同时配置通用 JSON budget 和领域限制。
+`MetadataSchema` 和 `MetadataFilter` 也提供有界 JSON 解码器。Filter 解码还接受接收方控制的
+`FilterLimits`。三类 decoder 共用接纳阶段：成功时，在共享 JSON 预算下物化完整的唯一键源树；随后先分类
+合法的未知版本，再解释版本化主体；若版本为 V1，metadata、schema 或 filter seed 才执行各自的领域限制。
+格式错误、重复键或超预算输入会在共享接纳阶段被拒绝，早于版本分类和 V1 领域校验。
+
+如果源树物化本身失败，接纳阶段会创建独立 decoder session，并使用同一组 limits 和忽略主体值的 seed 重查
+完整输入。重查得到的语法或共享预算错误优先返回；若重查通过，则保留最初的物化错误。这项额外的接纳扫描
+只发生在物化失败路径。领域 seed 的失败仍沿用原有的同限额重放，以保留结构化诊断。收紧 `FilterLimits`
+不会阻止源树物化，因此应同时配置通用 JSON 预算和领域限制。
 Filter limits 是接收端瞬态策略，不会被序列化。单个 JSON
 字符串和嵌套 value 仍可能产生临时分配，但会受到外层输入字节上限约束。通用
 `serde::Deserialize` 适用于外层已经受控的协议。

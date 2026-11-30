@@ -70,11 +70,17 @@ directional JSON limit profiles.
 
 With `time` enabled, `qubit_value::Value` supports `time::Date`,
 `time::Time`, `time::PrimitiveDateTime`, and `time::UtcDateTime` (the
-`Date`, `Time`, `DateTime`, and `Instant` variants). If upgrading stored
-temporal V1 values, first read and preserve the original payload with a legacy
-reader. Convert it only when the application can preserve its intended
-meaning, then re-encode it; keep the legacy read path for values that cannot be
-represented faithfully. See the [temporal migration notes](doc/user_guide.md#temporal-wire-migration).
+`Date`, `Time`, `DateTime`, and `Instant` variants). These replace
+`chrono::NaiveDate`, `chrono::NaiveTime`, `chrono::NaiveDateTime`, and
+`chrono::DateTime<Utc>` in that order. The V1 wire format is unchanged:
+canonical fractional seconds use the Chrono-compatible shortest exact 3, 6,
+or 9 digits, while the decoder accepts the initial 0.8 writer's exact
+trailing-zero-trimmed spellings (for example, `.8` is written as `.800`). It
+does not promise to read fractions longer than 9 digits. Legacy leap seconds
+and expanded-year wire spellings remain unsupported. For persisted values,
+preserve the original payload and use a legacy reader for values the new types
+or V1 grammar cannot represent; do not infer a correction for lossy output
+from its short spelling alone. See the [temporal migration notes](doc/user_guide.md#temporal-wire-migration).
 
 
 ## What it provides
@@ -131,10 +137,14 @@ serialization errors remain `Json`.
 
 Use bounded slice decoding for complete untrusted JSON input. Decode and encode
 profiles are independent, and metadata domain limits do not replace the shared
-JSON traversal budget. The complete source tree is admitted under that shared
-budget first; metadata entries/keys, schema fields/keys, and filter AST and
-membership limits are checked afterward by the domain seeds. See the [bounded JSON guide](doc/user_guide.md#bounded-json-decoding)
-for configuration and calls, and [Resource and trust boundaries](doc/design.md#resource-and-trust-boundaries)
+JSON traversal budget. On successful admission, the complete unique-key source
+tree is materialized under shared limits. A legal unknown version is then
+classified before interpreting its body; V1 metadata, schema, or filter limits
+run afterward. If tree materialization itself fails, the decoder rechecks the
+input in an independent session with the same limits so later syntax or budget
+errors retain precedence; this extra scan is confined to that failure path.
+See the [bounded JSON guide](doc/user_guide.md#bounded-json-decoding) for
+configuration and calls, and [Resource and trust boundaries](doc/design.md#resource-and-trust-boundaries)
 for stage and version-dispatch details.
 
 ## Important boundaries
