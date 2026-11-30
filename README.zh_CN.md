@@ -44,7 +44,7 @@ metadata 容器不依赖任何存储 provider 或具体领域模型。
 
 ```toml
 [dependencies]
-qubit-metadata = "0.7"
+qubit-metadata = "0.8"
 ```
 
 默认 feature 集只提供核心 metadata 容器。需要 schema 校验时启用 `schema`；它会包含
@@ -52,11 +52,11 @@ qubit-metadata = "0.7"
 
 ```toml
 [dependencies]
-qubit-metadata = { version = "0.7", features = ["schema"] }
-qubit-datatype = "0.15"
+qubit-metadata = { version = "0.8", features = ["schema"] }
+qubit-datatype = "0.16"
 ```
 
-可选 feature 包括 `chrono`、`big-integer`、`big-decimal`、`big-number`、`url`、`json` 和
+可选 feature 包括 `time`、`big-integer`、`big-decimal`、`big-number`、`url`、`json` 和
 `all`。声明 schema 字段类型时直接依赖 `qubit-datatype`；直接构造 `Value` 操作数时依赖
 `qubit-value`；定制定向 JSON limits 时直接依赖 `qubit-budget`。
 
@@ -82,7 +82,7 @@ JSON 往返示例需要此依赖：
 <!-- readme-json-dependencies:start -->
 ```toml
 [dependencies]
-qubit-metadata = { version = "0.7", features = ["json"] }
+qubit-metadata = { version = "0.8", features = ["json"] }
 ```
 <!-- readme-json-dependencies:end -->
 

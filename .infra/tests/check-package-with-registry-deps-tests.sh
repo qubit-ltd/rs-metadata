@@ -18,6 +18,7 @@ fi
 prior_calls=0
 [[ ! -f "$FAKE_CARGO_LOG" ]] || prior_calls=$(wc -l < "$FAKE_CARGO_LOG")
 printf '%s\t%s\t%s\t%s\t%s\n' "$PWD" "${CARGO_HOME:-}" "${CARGO_TARGET_DIR:-}" "${RUSTFLAGS:-}" "$*" >> "$FAKE_CARGO_LOG"
+if [[ -f "${CARGO_HOME:-}/config.toml" ]]; then cp "$CARGO_HOME/config.toml" "$FAKE_CONFIG_COPY"; fi
 if [[ "$1" == metadata ]]; then
     if [[ "$prior_calls" -eq 0 && -e "$PWD/Cargo.lock" ]]; then
         echo "producer lockfile was not removed" >&2; exit 46
@@ -26,18 +27,20 @@ if [[ "$1" == metadata ]]; then
     printf '%s\n' "$PWD/Cargo.lock" > "$FAKE_LOCK_PATH"
     python3 - "$FAKE_METADATA_CASE" <<'PYJSON'
 import json
+import os
 import sys
 case = sys.argv[1]
 registry = "registry+https://github.com/rust-lang/crates.io-index"
 packages = [
- {"id":"path+file:///tmp/unpacked/qubit-metadata-0.7.0#qubit-metadata@0.7.0","name":"qubit-metadata","version":"0.7.0","source":None},
+ {"id":"path+file:///tmp/unpacked/qubit-metadata-0.7.0#qubit-metadata@0.7.0","name":"qubit-metadata","version":"0.7.0","source":None,"manifest_path":os.environ["PWD"] + "/Cargo.toml"},
  {"id":f"{registry}#qubit-redact@0.10.1","name":"qubit-redact","version":"0.10.1","source":registry},
- {"id":f"{registry}#qubit-value@0.13.1","name":"qubit-value","version":"0.13.1","source":registry},
+ {"id":f"path+file://{os.environ['FAKE_VALUE_PATH']}#qubit-value@0.14.0","name":"qubit-value","version":"0.14.0","source":None,"manifest_path":os.environ['FAKE_VALUE_PATH'] + "/Cargo.toml"},
+ {"id":f"path+file://{os.environ['FAKE_DATATYPE_PATH']}#qubit-datatype@0.16.0","name":"qubit-datatype","version":"0.16.0","source":None,"manifest_path":os.environ['FAKE_DATATYPE_PATH'] + "/Cargo.toml"},
  {"id":f"{registry}#serde@1.0.0","name":"serde","version":"1.0.0","source":registry},
 ]
-if case == "path": packages[3]["id"] = "path+file:///tmp/serde#serde@1.0.0"; packages[3]["source"] = None
-if case == "git": packages[3]["id"] = "git+https://example.invalid/serde#serde@1.0.0"; packages[3]["source"] = "git+https://example.invalid/serde"
-if case == "other-registry": packages[3]["source"] = "registry+https://example.invalid/index"
+if case == "path": packages[4]["id"] = "path+file:///tmp/serde#serde@1.0.0"; packages[4]["source"] = None
+if case == "git": packages[4]["id"] = "git+https://example.invalid/serde#serde@1.0.0"; packages[4]["source"] = "git+https://example.invalid/serde"
+if case == "other-registry": packages[4]["source"] = "registry+https://example.invalid/index"
 if case == "missing-value": packages = [p for p in packages if p["name"] != "qubit-value"]
 if case == "missing-redact": packages = [p for p in packages if p["name"] != "qubit-redact"]
 print(json.dumps({"packages":packages,"resolve":{"root":packages[0]["id"]}}))
@@ -60,7 +63,7 @@ with tarfile.open(sys.argv[1], "w:gz") as archive:
     if sys.argv[2] == "two": names.append("second-root/Cargo.toml")
     if sys.argv[2] == "traversal": names.append("qubit-metadata-0.7.0/../../escape")
     for name in names:
-        data = (b"[package]\nname='qubit-metadata'\nversion='0.7.0'\nedition='2024'\n" if name.endswith("Cargo.toml") else b"# producer lock\n")
+        data = (b"[package]\nname='qubit-metadata'\nversion='0.7.0'\nedition='2024'\n[dependencies]\nqubit-datatype = \"^0.16\"\nqubit-value = \"^0.14\"\n" if name.endswith("Cargo.toml") else b"# producer lock\n")
         info = tarfile.TarInfo(name); info.size = len(data)
         archive.addfile(info, io.BytesIO(data))
 PYARCHIVE
@@ -70,6 +73,9 @@ make_archive "$archive"
 export PATH="$fake_bin:$PATH"
 export FAKE_CARGO_LOG="$tmp_dir/cargo.log"
 export FAKE_LOCK_PATH="$tmp_dir/lock-path"
+export FAKE_CONFIG_COPY="$tmp_dir/config.toml"
+export FAKE_DATATYPE_PATH="$(cd "$project_root/../rs-datatype" && pwd -P)"
+export FAKE_VALUE_PATH="$(cd "$project_root/../rs-value" && pwd -P)"
 export FAKE_METADATA_CASE=valid
 
 expect_failure() {
@@ -98,6 +104,8 @@ awk -F '\t' '
     END { if (NR != 5) exit 1 }
 ' "$FAKE_CARGO_LOG" || { echo "Cargo invocation was not isolated or missing required arguments" >&2; exit 1; }
 [[ ! -e "$(cat "$FAKE_LOCK_PATH")" ]] || { echo "producer Cargo.lock was not removed" >&2; exit 1; }
+rg -F "qubit-datatype = { path = \"$FAKE_DATATYPE_PATH\" }" "$FAKE_CONFIG_COPY" >/dev/null || { echo "missing local qubit-datatype patch" >&2; exit 1; }
+rg -F "qubit-value = { path = \"$FAKE_VALUE_PATH\" }" "$FAKE_CONFIG_COPY" >/dev/null || { echo "missing local qubit-value patch" >&2; exit 1; }
 
 for scenario in path git other-registry missing-value missing-redact; do
     : > "$FAKE_CARGO_LOG"

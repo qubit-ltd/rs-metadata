@@ -2,7 +2,7 @@
 
 [中文用户手册](user_guide.zh_CN.md) · [README](../README.md) · [API documentation](https://docs.rs/qubit-metadata)
 
-This guide targets `qubit-metadata` 0.7 and Rust 1.94 or later. It is for
+This guide targets `qubit-metadata` 0.8 and Rust 1.94 or later. It is for
 Rust developers who need to attach typed, queryable metadata to records,
 messages, or document chunks without coupling the metadata model to a storage
 provider.
@@ -45,7 +45,7 @@ For the core metadata API (the crate's default feature set is core-only):
 <!-- core-dependencies:start -->
 ```toml
 [dependencies]
-qubit-metadata = "0.7"
+qubit-metadata = "0.8"
 ```
 <!-- core-dependencies:end -->
 
@@ -66,9 +66,9 @@ pub fn main() -> qubit_metadata::MetadataResult<()> {
 <!-- installation-dependencies:start -->
 ```toml
 [dependencies]
-qubit-metadata = { version = "0.7", features = ["schema", "json"] }
-qubit-datatype = "0.15"
-qubit-value = "0.13"
+qubit-metadata = { version = "0.8", features = ["schema", "json"] }
+qubit-datatype = "0.16"
+qubit-value = "0.14"
 ```
 <!-- installation-dependencies:end -->
 
@@ -79,7 +79,7 @@ The `schema` feature includes `filter`; use `features = ["filter"]` when
 schema validation is not needed. There are no default features, so a
 metadata-only dependency needs no additional configuration.
 
-The crate declares `filter`, `schema`, `chrono`, `big-integer`, `big-decimal`,
+The crate declares `filter`, `schema`, `time`, `big-integer`, `big-decimal`,
 `big-number`, `url`, `json`, and `all`. `all` enables the declared optional
 value families and JSON support.
 
@@ -87,7 +87,7 @@ For an explicit metadata-only declaration, disable default features:
 
 ```toml
 [dependencies]
-qubit-metadata = { version = "0.7", default-features = false }
+qubit-metadata = { version = "0.8", default-features = false }
 ```
 
 This is equivalent to the core-only default today and documents the intended
@@ -413,7 +413,7 @@ after semantic filtering as required by the application.
 <!-- filter-dependencies:start -->
 ```toml
 [dependencies]
-qubit-metadata = { version = "0.7", features = ["filter"] }
+qubit-metadata = { version = "0.8", features = ["filter"] }
 ```
 <!-- filter-dependencies:end -->
 
@@ -453,7 +453,7 @@ JSON input:
 <!-- bounded-json-decode-dependencies:start -->
 ```toml
 [dependencies]
-qubit-metadata = { version = "0.7", features = ["json"] }
+qubit-metadata = { version = "0.8", features = ["json"] }
 ```
 <!-- bounded-json-decode-dependencies:end -->
 
@@ -581,7 +581,7 @@ and bytes.
 <!-- budget-json-dependencies:start -->
 ```toml
 [dependencies]
-qubit-metadata = { version = "0.7", features = ["json"] }
+qubit-metadata = { version = "0.8", features = ["json"] }
 qubit-budget = { version = "0.10", features = ["json"] }
 ```
 <!-- budget-json-dependencies:end -->
@@ -629,7 +629,7 @@ wire bytes:
 
 ```toml
 [dependencies]
-qubit-metadata = { version = "0.7", features = ["json"] }
+qubit-metadata = { version = "0.8", features = ["json"] }
 qubit-budget = { version = "0.10", features = ["json"] }
 ```
 
@@ -729,7 +729,7 @@ failure writes no bytes; a destination I/O failure can still leave a prefix.
 <!-- filter-json-dependencies:start -->
 ```toml
 [dependencies]
-qubit-metadata = { version = "0.7", features = ["json", "filter"] }
+qubit-metadata = { version = "0.8", features = ["json", "filter"] }
 ```
 <!-- filter-json-dependencies:end -->
 

@@ -50,7 +50,7 @@ provider or domain model.
 
 ```toml
 [dependencies]
-qubit-metadata = "0.7"
+qubit-metadata = "0.8"
 ```
 
 The default feature set provides the core metadata container only. Enable
@@ -58,11 +58,11 @@ The default feature set provides the core metadata container only. Enable
 
 ```toml
 [dependencies]
-qubit-metadata = { version = "0.7", features = ["schema"] }
-qubit-datatype = "0.15"
+qubit-metadata = { version = "0.8", features = ["schema"] }
+qubit-datatype = "0.16"
 ```
 
-Optional features are `chrono`, `big-integer`, `big-decimal`, `big-number`,
+Optional features are `time`, `big-integer`, `big-decimal`, `big-number`,
 `url`, `json`, and `all`. Use the direct `qubit-datatype` dependency when
 declaring schema field types, and `qubit-value` when constructing `Value`
 operands directly. Depend on `qubit-budget` directly when customizing the
@@ -95,7 +95,7 @@ The JSON round-trip example needs this dependency:
 <!-- readme-json-dependencies:start -->
 ```toml
 [dependencies]
-qubit-metadata = { version = "0.7", features = ["json"] }
+qubit-metadata = { version = "0.8", features = ["json"] }
 ```
 <!-- readme-json-dependencies:end -->
 

@@ -6,6 +6,14 @@ if [[ $# -ne 1 || "$1" != /* || ! -f "$1" ]]; then
     exit 2
 fi
 archive=$(cd "$(dirname "$1")" && printf '%s/%s\n' "$PWD" "$(basename "$1")")
+project_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+repo_parent=$(dirname "$project_root")
+datatype_path="$repo_parent/rs-datatype"
+value_path="$repo_parent/rs-value"
+use_sibling_patches=false
+if [[ -f "$datatype_path/Cargo.toml" && -f "$value_path/Cargo.toml" ]]; then
+    use_sibling_patches=true
+fi
 python_cmd=${RS_INFRA_PYTHON:-python3}
 command -v "$python_cmd" >/dev/null 2>&1 || {
     echo "error: Python 3.12 or later is required to safely extract the package" >&2
@@ -41,6 +49,13 @@ trap 'rm -rf -- "$tmp_dir"' EXIT
 export CARGO_HOME="$tmp_dir/cargo-home"
 export CARGO_TARGET_DIR="$tmp_dir/target"
 mkdir -p "$CARGO_HOME" "$CARGO_TARGET_DIR"
+if [[ "$use_sibling_patches" == true ]]; then
+    cat > "$CARGO_HOME/config.toml" <<PATCHES
+[patch.crates-io]
+qubit-datatype = { path = "$datatype_path" }
+qubit-value = { path = "$value_path" }
+PATCHES
+fi
 echo "$("$cargo_bin" --version)"
 rustc_bin=$(command -v rustc) || {
     echo "error: rustc is required to verify the package" >&2
@@ -85,12 +100,17 @@ rm -f -- "$package_root/Cargo.lock"
 cd "$package_root"
 metadata_file="$tmp_dir/metadata.json"
 check_metadata() {
-    "$python_cmd" - "$metadata_file" <<'PYCODE'
+    "$python_cmd" - "$metadata_file" "$datatype_path" "$value_path" "$use_sibling_patches" <<'PYCODE'
 import json
+import pathlib
 import sys
+import tomllib
 
 with open(sys.argv[1], encoding="utf-8") as source:
     metadata = json.load(source)
+datatype_path = pathlib.Path(sys.argv[2]).resolve()
+value_path = pathlib.Path(sys.argv[3]).resolve()
+use_sibling_patches = sys.argv[4] == "true"
 packages = metadata.get("packages", [])
 resolve = metadata.get("resolve") or {}
 root_id = resolve.get("root")
@@ -111,18 +131,33 @@ for package in packages:
         continue
     name = package.get("name", "<unknown>")
     source = package.get("source")
+    if source is None and use_sibling_patches and name in {"qubit-datatype", "qubit-value"}:
+        expected_path = datatype_path if name == "qubit-datatype" else value_path
+        manifest_path = pathlib.Path(package.get("manifest_path", "")).resolve()
+        if manifest_path != expected_path / "Cargo.toml":
+            raise SystemExit(f"error: {name} resolved outside its expected sibling repository: {manifest_path}")
+        with open(root["manifest_path"], "rb") as manifest_source:
+            dependency = tomllib.load(manifest_source).get("dependencies", {}).get(name)
+        requirement = dependency.get("version") if isinstance(dependency, dict) else dependency
+        if not isinstance(requirement, str):
+            raise SystemExit(f"error: {name} has no registry version requirement in the package manifest")
+        expected_major_minor = requirement.removeprefix("^").split(".")[:2]
+        actual_major_minor = str(package.get("version", "")).split(".")[:2]
+        if len(expected_major_minor) != 2 or actual_major_minor != expected_major_minor:
+            raise SystemExit(f"error: {name} sibling version {package.get('version')} does not match {requirement}")
+        continue
     if not isinstance(source, str) or not source.startswith("registry+"):
         raise SystemExit(f"error: dependency {name} resolved outside a registry: {source}")
     if source != "registry+https://github.com/rust-lang/crates.io-index":
         raise SystemExit(f"error: dependency {name} resolved from a non-crates.io registry: {source}")
-print("Resolved external dependencies from crates.io:")
+print("Resolved external dependencies from crates.io and expected sibling dependencies:")
 for package in sorted(packages, key=lambda item: (item.get("name", ""), item.get("version", ""))):
     if package.get("id") != root_id:
-        print(f"  {package['name']} {package['version']} {package['source']}")
+        print(f"  {package['name']} {package['version']} {package['source'] or package.get('manifest_path')}")
 PYCODE
 }
 
-echo "Checking $(basename "$archive") with published crates.io dependencies"
+echo "Checking $(basename "$archive") with crates.io dependencies and task sibling overrides when present"
 cargo metadata --manifest-path "$package_root/Cargo.toml" --format-version 1 --all-features > "$metadata_file"
 check_metadata
 

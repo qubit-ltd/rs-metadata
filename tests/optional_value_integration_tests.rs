@@ -7,27 +7,32 @@
 // =============================================================================
 //! Integration coverage for optional scalar value families.
 
-#[cfg(feature = "chrono")]
-mod chrono_values {
-    use chrono::NaiveDate;
-    use chrono::NaiveDateTime;
-    use chrono::NaiveTime;
+#[cfg(feature = "time")]
+mod time_values {
     use qubit_datatype::DataType;
     use qubit_metadata::Metadata;
+    use time::Date;
+    use time::Month;
+    use time::PrimitiveDateTime;
+    use time::Time;
+    use time::UtcDateTime;
 
     #[test]
-    fn test_strict_reads_preserve_chrono_types() {
-        let date = NaiveDate::from_ymd_opt(2024, 2, 29).unwrap();
-        let time = NaiveTime::from_hms_opt(12, 34, 56).unwrap();
-        let datetime = NaiveDateTime::new(date, time);
+    fn test_strict_reads_preserve_time_types() {
+        let date = Date::from_calendar_date(2024, Month::February, 29).unwrap();
+        let time = Time::from_hms(12, 34, 56).unwrap();
+        let datetime = PrimitiveDateTime::new(date, time);
+        let instant = UtcDateTime::from_unix_timestamp(1_709_212_496).unwrap();
         let metadata = Metadata::new()
             .with("date", date)
             .with("time", time)
-            .with("datetime", datetime);
+            .with("datetime", datetime)
+            .with("instant", instant);
 
-        assert_eq!(metadata.get::<NaiveDate>("date").unwrap(), date);
-        assert_eq!(metadata.get::<NaiveTime>("time").unwrap(), time);
-        assert_eq!(metadata.get::<NaiveDateTime>("datetime").unwrap(), datetime);
+        assert_eq!(metadata.get::<Date>("date").unwrap(), date);
+        assert_eq!(metadata.get::<Time>("time").unwrap(), time);
+        assert_eq!(metadata.get::<PrimitiveDateTime>("datetime").unwrap(), datetime);
+        assert_eq!(metadata.get::<UtcDateTime>("instant").unwrap(), instant);
         assert!(metadata.get::<String>("date").is_err());
         assert_eq!(metadata.get_raw("date").unwrap().data_type(), DataType::Date);
 
@@ -46,6 +51,7 @@ mod chrono_values {
             assert_eq!(decoded.get_raw("date").unwrap().data_type(), DataType::Date);
             assert_eq!(decoded.get_raw("time").unwrap().data_type(), DataType::Time);
             assert_eq!(decoded.get_raw("datetime").unwrap().data_type(), DataType::DateTime);
+            assert_eq!(decoded.get_raw("instant").unwrap().data_type(), DataType::Instant);
             let limits = JsonEncodeLimits::builder()
                 .output_bytes_limit(ResourceLimit::new(JsonResource::OutputBytes, 1))
                 .build();
@@ -71,6 +77,23 @@ mod chrono_values {
                 .unwrap();
             assert!(wrong_schema.validate(&Metadata::new().with("date", date)).is_err());
         }
+    }
+}
+
+#[cfg(not(feature = "time"))]
+#[test]
+fn test_temporal_unset_datatypes_remain_available_without_time_payloads() {
+    use std::str::FromStr;
+
+    use qubit_datatype::DataType;
+    use qubit_metadata::Metadata;
+    use qubit_value::Value;
+
+    for data_type in ["date", "time", "datetime", "instant"] {
+        let data_type = DataType::from_str(data_type).unwrap();
+        let metadata = Metadata::new().with("temporal", Value::Unset(data_type));
+        assert!(metadata.get::<String>("temporal").is_err());
+        assert_eq!(metadata.get_raw("temporal").unwrap().data_type(), data_type);
     }
 }
 

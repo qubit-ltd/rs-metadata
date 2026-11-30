@@ -114,7 +114,7 @@ fn test_user_guide_bounded_decode_source_matches() {
         ("Chinese guide", include_str!("../doc/user_guide.zh_CN.md")),
     ] {
         assert!(
-            document.contains("qubit-metadata = { version = \"0.7\", features = [\"json\"] }"),
+            document.contains("qubit-metadata = { version = \"0.8\", features = [\"json\"] }"),
             "{name}: metadata json dependency"
         );
         if name.contains("README") {

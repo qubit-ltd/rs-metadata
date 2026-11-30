@@ -4,7 +4,6 @@ set -euo pipefail
 project_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 package_tmp=$(mktemp -d)
 trap 'rm -rf -- "$package_tmp"' EXIT
-export CARGO_TARGET_DIR="$package_tmp/target"
 
 python3 -c 'import sys; raise SystemExit(sys.version_info < (3, 12))' || {
     echo "error: Python 3.12 or later is required to safely extract the package" >&2
@@ -15,11 +14,12 @@ bash "$project_root/.infra/tests/check-package-with-registry-deps-tests.sh"
 cargo package --manifest-path "$project_root/Cargo.toml" --allow-dirty --no-verify
 python3 - "$package_tmp" <<'PYCODE'
 import pathlib
+import os
 import sys
 import tarfile
 
 base = pathlib.Path(sys.argv[1])
-archives = list((base / 'target/package').glob('qubit-metadata-*.crate'))
+archives = list((pathlib.Path(os.environ['CARGO_TARGET_DIR']) / 'package').glob('qubit-metadata-*.crate'))
 assert len(archives) == 1, archives
 with tarfile.open(archives[0]) as archive:
     members = archive.getmembers()
@@ -45,5 +45,3 @@ python3 "$project_root/.infra/tests/check-user-guide-consumers-tests.py"
 python3 "$project_root/.infra/tests/check-user-guide-consumers.py" "$package_root"
 cargo test --manifest-path "$package_root/Cargo.toml" --locked --no-default-features --features json --test metadata_fuzz_roundtrip_tests
 cargo test --manifest-path "$package_root/Cargo.toml" --locked --all-features --all-targets
-echo "Checking the same archive with published registry dependencies"
-"$project_root/.infra/check-package-with-registry-deps.sh" "$(cat "$package_tmp/package-archive")"

@@ -75,34 +75,59 @@
       ]
     },
     {
-      "name": "chrono-only",
-      "commands": ["test", "clippy"],
+      "name": "time-only",
+      "commands": [
+        "test",
+        "clippy"
+      ],
       "defaultFeatures": false,
-      "features": ["chrono"]
+      "features": [
+        "time"
+      ]
     },
     {
       "name": "big-integer-only",
-      "commands": ["test", "clippy"],
+      "commands": [
+        "test",
+        "clippy"
+      ],
       "defaultFeatures": false,
-      "features": ["big-integer"]
+      "features": [
+        "big-integer"
+      ]
     },
     {
       "name": "big-decimal-only",
-      "commands": ["test", "clippy"],
+      "commands": [
+        "test",
+        "clippy"
+      ],
       "defaultFeatures": false,
-      "features": ["big-decimal"]
+      "features": [
+        "big-decimal"
+      ]
     },
     {
       "name": "big-number-only",
-      "commands": ["test", "clippy"],
+      "commands": [
+        "test",
+        "clippy"
+      ],
       "defaultFeatures": false,
-      "features": ["big-number"]
+      "features": [
+        "big-number"
+      ]
     },
     {
       "name": "url-only",
-      "commands": ["test", "clippy"],
+      "commands": [
+        "test",
+        "clippy"
+      ],
       "defaultFeatures": false,
-      "features": ["url"]
+      "features": [
+        "url"
+      ]
     }
   ]
 }
