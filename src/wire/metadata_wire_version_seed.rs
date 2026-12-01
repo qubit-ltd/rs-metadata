@@ -21,6 +21,11 @@ use super::metadata_wire_version_visitor::MetadataWireVersionVisitor;
 
 /// Admits the complete JSON source before a wire seed classifies its envelope.
 ///
+/// # Parameters
+///
+/// * `input` - Complete JSON source to admit before classifying its envelope.
+/// * `limits` - Resource limits shared by the admission and fallback passes.
+///
 /// The successful path materializes the unique-key tree once. If tree
 /// materialization fails, a fresh session with identical limits rechecks the
 /// complete input using the version seed, which ignores all body values. This

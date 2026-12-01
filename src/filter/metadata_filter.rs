@@ -304,8 +304,8 @@ impl MetadataFilter {
         limits
             .validate()
             .map_err(crate::MetadataWireDecodeError::InvalidLimits)?;
-        let document = admit_metadata_wire_json(input, limits.json_decode())
-            .map_err(crate::MetadataWireDecodeError::from)?;
+        let document =
+            admit_metadata_wire_json(input, limits.json_decode()).map_err(crate::MetadataWireDecodeError::from)?;
         let version = decode_from_unique_tree_or_replay(document.as_value(), input, limits.json_decode(), || {
             MetadataWireVersionSeed
         })

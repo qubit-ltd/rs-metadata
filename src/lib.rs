@@ -114,15 +114,15 @@
 //! `time::Time`, `time::PrimitiveDateTime`, and `time::UtcDateTime` through the
 //! existing `qubit_value::Value` variants. The V1 envelope is unchanged.
 //! Canonical fractional seconds use the former Chrono precision (the shortest
-//! exact 3, 6, or 9 digits); the initial 0.8 writer's exact trailing-zero-trimmed
-//! forms remain readable and are canonicalized on write (`.8` becomes `.800`).
-//! This does not include fractions longer than 9 digits. Historical leap
-//! seconds and signed expanded-year wire spellings are rejected. For persisted
-//! values, preserve the source payload with a legacy reader and convert only
-//! under a rule that preserves business meaning. Lossy output from an older
-//! faulty writer cannot be repaired from a short fraction alone; retain the
-//! legacy read path unless authoritative source data or a trusted repair rule
-//! is available.
+//! exact 3, 6, or 9 digits); the initial 0.8 writer's exact
+//! trailing-zero-trimmed forms remain readable and are canonicalized on write
+//! (`.8` becomes `.800`). This does not include fractions longer than 9 digits.
+//! Historical leap seconds and signed expanded-year wire spellings are
+//! rejected. For persisted values, preserve the source payload with a legacy
+//! reader and convert only under a rule that preserves business meaning. Lossy
+//! output from an older faulty writer cannot be repaired from a short fraction
+//! alone; retain the legacy read path unless authoritative source data or a
+//! trusted repair rule is available.
 //!
 //! ```rust
 //! # #[cfg(feature = "filter")]
