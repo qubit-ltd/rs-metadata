@@ -1038,3 +1038,44 @@ values are errors, not `None`.
 - Read the [design document](design.md) for module and compatibility invariants.
 - Run `cargo test --all-features` before changing feature-gated behavior.
 - See the [Chinese user guide](user_guide.zh_CN.md) for the same workflow in Simplified Chinese.
+
+## Using a source checkout for JSON metadata
+
+When developing against local `rs-metadata` and `rs-json` checkouts, keep them
+at the same checkout level:
+
+```text
+rust-common/
+├── rs-json/
+└── rs-metadata/
+```
+
+If your application directly names `qubit-json` types while also using
+`qubit-metadata`'s JSON API, add the patch to the application's workspace root
+`Cargo.toml` (Cargo ignores patches declared only by dependencies):
+
+```toml
+[patch.crates-io]
+qubit-json = { path = "../rs-json" }
+```
+
+Adjust the relative path for the consumer root's location. Keep the direct
+dependency version compatible with metadata (`qubit-json = "^0.12"`), then
+regenerate and review the consumer's `Cargo.lock`, for example with
+`cargo update --manifest-path Cargo.toml -p qubit-json`. Check the resolved
+source with `cargo metadata --locked --format-version 1`: there should be one
+`qubit-json` package ID, and its `manifest_path` should point into the intended
+`rs-json` checkout. Confirm the checkout revision separately with
+`git -C ../rs-json rev-parse HEAD`.
+
+Cargo identifies package instances by both name and source. Two `qubit-json`
+0.12 packages resolved from different sources define distinct Rust types, so
+the shared `JsonDecodeError` in metadata's public error variants cannot be used
+as the same type as a directly imported copy. Resolving both dependencies to
+the same checkout preserves the public error signatures and lets `From`,
+pattern matching, and `Error::source()` downcasts interoperate.
+
+The known `rs-task` consumers are its main manifest and seven standalone
+fixture manifests. Their existing metadata version pins remain compatible; no
+version change is needed. This round records the source-identity setup and
+checks it with an independent fixture, but does not migrate `rs-task`.

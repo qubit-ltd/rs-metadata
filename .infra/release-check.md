@@ -14,5 +14,7 @@ against registry dependencies and the registered `qubit-value` source tree.
 `rs-infra-ci --only=package` selects the reusable package suite independently.
 The project sets `verify_package = false`, so routine Verify omits its embedded
 package suite. The project hook first runs mocked routing and failure-propagation
-regression checks, then source consumers, JSON-only Clippy, and benchmark checks.
-It does not create or inspect package archives.
+regression checks, then source consumers, JSON-only Clippy, benchmark checks, and
+the locked JSON source-identity consumer fixture. The fixture keeps direct
+`qubit-json` references and the metadata dependency on one checkout source. It
+does not create or inspect package archives.

@@ -14,3 +14,4 @@ cargo clippy --locked --no-default-features --features json --all-targets -- -D 
 
 cargo check --locked --no-default-features --features filter --bench metadata_benchmarks
 cargo check --locked --no-default-features --features schema --bench metadata_benchmarks
+cargo run --locked --manifest-path "$project_root/.infra/tests/json-source-consumer/Cargo.toml"

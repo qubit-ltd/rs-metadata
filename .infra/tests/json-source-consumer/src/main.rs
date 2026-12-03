@@ -1,0 +1,32 @@
+use std::error::Error;
+
+use qubit_budget::json::JsonResource;
+use qubit_json::decode::{JsonDecodeError, JsonDecoder, JsonSyntaxError};
+use qubit_metadata::{Metadata, MetadataWireDecodeError};
+
+fn main() {
+    let direct_error: JsonDecodeError<JsonResource> = JsonDecoder::<JsonResource>::unlimited()
+        .decode_value_str("{")
+        .expect_err("invalid JSON must fail");
+    let converted: MetadataWireDecodeError = direct_error.into();
+    assert!(matches!(converted, MetadataWireDecodeError::Syntax(_)));
+
+    match Metadata::decode_json_slice(b"{").expect_err("invalid JSON must fail") {
+        MetadataWireDecodeError::Syntax(syntax) => {
+            let _: &JsonSyntaxError = &syntax;
+        }
+        error => panic!("expected Syntax, got {error:?}"),
+    }
+
+    let decode_error = Metadata::decode_json_slice(b"\xff").expect_err("invalid UTF-8 must fail");
+    let _: &JsonDecodeError<JsonResource> = match &decode_error {
+        MetadataWireDecodeError::Decode(error) => error,
+        error => panic!("expected Decode, got {error:?}"),
+    };
+    let source = Error::source(&decode_error).expect("Decode retains its shared source");
+    assert!(
+        source
+            .downcast_ref::<JsonDecodeError<JsonResource>>()
+            .is_some()
+    );
+}
