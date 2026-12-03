@@ -1,8 +1,18 @@
+// =============================================================================
+//    Copyright (c) 2025 - 2026 Haixing Hu.
+//
+//    SPDX-License-Identifier: Apache-2.0
+//
+//    Licensed under the Apache License, Version 2.0.
+// =============================================================================
 use std::error::Error;
 
 use qubit_budget::json::JsonResource;
-use qubit_json::decode::{JsonDecodeError, JsonDecoder, JsonSyntaxError};
-use qubit_metadata::{Metadata, MetadataWireDecodeError};
+use qubit_json::decode::JsonDecodeError;
+use qubit_json::decode::JsonDecoder;
+use qubit_json::decode::JsonSyntaxError;
+use qubit_metadata::Metadata;
+use qubit_metadata::MetadataWireDecodeError;
 
 fn main() {
     let direct_error: JsonDecodeError<JsonResource> = JsonDecoder::<JsonResource>::unlimited()
@@ -24,9 +34,5 @@ fn main() {
         error => panic!("expected Decode, got {error:?}"),
     };
     let source = Error::source(&decode_error).expect("Decode retains its shared source");
-    assert!(
-        source
-            .downcast_ref::<JsonDecodeError<JsonResource>>()
-            .is_some()
-    );
+    assert!(source.downcast_ref::<JsonDecodeError<JsonResource>>().is_some());
 }
