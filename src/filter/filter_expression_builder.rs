@@ -136,7 +136,8 @@ impl FilterExpressionBuilder {
     /// numeric operands use the configured comparison policy, strings use
     /// their existing lexicographic order, and other type combinations produce
     /// an unknown match outcome. A schema check is separate and is performed
-    /// by [`crate::MetadataFilterBuilder::build_checked`].
+    /// by `MetadataFilterBuilder::build_checked`, which requires the `schema`
+    /// feature and a metadata schema.
     ///
     /// # Type Parameters
     ///
@@ -168,7 +169,8 @@ impl FilterExpressionBuilder {
     /// numeric operands use the configured comparison policy, strings use
     /// their existing lexicographic order, and other type combinations produce
     /// an unknown match outcome. A schema check is separate and is performed
-    /// by [`crate::MetadataFilterBuilder::build_checked`].
+    /// by `MetadataFilterBuilder::build_checked`, which requires the `schema`
+    /// feature and a metadata schema.
     ///
     /// # Type Parameters
     ///
@@ -200,7 +202,8 @@ impl FilterExpressionBuilder {
     /// numeric operands use the configured comparison policy, strings use
     /// their existing lexicographic order, and other type combinations produce
     /// an unknown match outcome. A schema check is separate and is performed
-    /// by [`crate::MetadataFilterBuilder::build_checked`].
+    /// by `MetadataFilterBuilder::build_checked`, which requires the `schema`
+    /// feature and a metadata schema.
     ///
     /// # Type Parameters
     ///
@@ -232,7 +235,8 @@ impl FilterExpressionBuilder {
     /// numeric operands use the configured comparison policy, strings use
     /// their existing lexicographic order, and other type combinations produce
     /// an unknown match outcome. A schema check is separate and is performed
-    /// by [`crate::MetadataFilterBuilder::build_checked`].
+    /// by `MetadataFilterBuilder::build_checked`, which requires the `schema`
+    /// feature and a metadata schema.
     ///
     /// # Type Parameters
     ///
