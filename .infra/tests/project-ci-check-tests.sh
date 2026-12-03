@@ -14,6 +14,7 @@ case "${FAKE_CARGO_FAIL_MATCH:-}" in
     clippy) [[ "$*" == clippy\ * ]] && exit 23 ;;
     filter) [[ "$*" == *'--features filter --bench metadata_benchmarks'* ]] && exit 23 ;;
     schema) [[ "$*" == *'--features schema --bench metadata_benchmarks'* ]] && exit 23 ;;
+    json-source) [[ "$*" == run\ *'json-source-consumer/Cargo.toml'* ]] && exit 23 ;;
 esac
 if [[ "${FAKE_CARGO_FAIL_AT:-}" == "$count" ]]; then
     exit 23
@@ -33,8 +34,8 @@ run_hook() {
 
 success_log="$tmp_dir/success.log"
 run_hook "$success_log" env
-[[ $(wc -l < "$success_log") -eq 21 ]] || {
-    echo "expected 18 source consumers, JSON-only Clippy, and 2 benchmark checks" >&2
+[[ $(wc -l < "$success_log") -eq 22 ]] || {
+    echo "expected 18 source consumers, JSON-only Clippy, 2 benchmark checks, and the JSON source identity fixture" >&2
     exit 1
 }
 [[ $(grep -c -- 'patch.crates-io.qubit-metadata.path=' "$success_log") -eq 18 ]] || {
@@ -55,12 +56,16 @@ grep -F -- '--no-default-features --features schema --bench metadata_benchmarks'
     echo "schema benchmark was not the third non-consumer Cargo step" >&2
     exit 1
 }
+[[ $(sed -n '22p' "$success_log") == run\ --locked\ --manifest-path\ *'/.infra/tests/json-source-consumer/Cargo.toml' ]] || {
+    echo "JSON source identity fixture was not the final Cargo step" >&2
+    exit 1
+}
 if grep -F -- 'package' "$success_log" >/dev/null; then
     echo "project hook invoked package verification" >&2
     exit 1
 fi
 
-for scenario in clippy filter schema; do
+for scenario in clippy filter schema json-source; do
     failure_log="$tmp_dir/$scenario-failure.log"
     : > "$failure_log"
     if PATH="$tmp_dir/bin:$PATH" \
@@ -76,6 +81,7 @@ for scenario in clippy filter schema; do
         clippy) expected_count=19 ;;
         filter) expected_count=20 ;;
         schema) expected_count=21 ;;
+        json-source) expected_count=22 ;;
     esac
     [[ $(wc -l < "$failure_log") -eq "$expected_count" ]] || {
         echo "project hook continued after $scenario failure" >&2

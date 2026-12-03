@@ -902,3 +902,36 @@ Filter 兼容性检查和已存 metadata 校验的目的不同。前者为构造
 - 阅读[设计文档](design.zh_CN.md)了解模块边界和兼容性不变量。
 - 修改 feature-gated 行为前运行 `cargo test --all-features`。
 - 查看[英文用户手册](user_guide.md)获取相同流程的英文版本。
+
+## 使用 JSON 元数据源码 checkout
+
+开发时同时使用本地 `rs-metadata` 和 `rs-json` checkout，应将两个仓库放在同级目录：
+
+```text
+rust-common/
+├── rs-json/
+└── rs-metadata/
+```
+
+如果应用直接引用 `qubit-json` 类型，同时使用 `qubit-metadata` 的 JSON API，
+应在应用的 workspace 根 `Cargo.toml` 中添加 patch（Cargo 不会采用依赖项自身声明的 patch）：
+
+```toml
+[patch.crates-io]
+qubit-json = { path = "../rs-json" }
+```
+
+根据消费根目录调整相对路径。直接依赖的版本需与 metadata 兼容（`qubit-json = "^0.12"`），
+随后重新生成并检查消费方的 `Cargo.lock`，例如执行
+`cargo update --manifest-path Cargo.toml -p qubit-json`。使用
+`cargo metadata --locked --format-version 1` 检查解析结果：应只有一个
+`qubit-json` package ID，且其 `manifest_path` 应指向预期的 `rs-json` checkout。
+再通过 `git -C ../rs-json rev-parse HEAD` 单独核对 checkout 提交。
+
+Cargo 根据包名和来源共同识别包实例。两个来源不同、版本同为 0.12 的
+`qubit-json` 仍定义不同的 Rust 类型，因此 metadata 公共错误变体中的共享
+`JsonDecodeError` 无法与直接导入的副本视为同一类型。将两个依赖统一解析到同一 checkout，
+可保持公开错误签名一致，并使 `From`、模式匹配和 `Error::source()` 下转型正常互通。
+
+已知的 `rs-task` 消费者包括主清单和七个独立 fixture 清单。其现有 metadata 版本约束仍兼容，
+无需调整版本。本轮通过独立 fixture 记录并检查源码身份配置，但不迁移 `rs-task`。

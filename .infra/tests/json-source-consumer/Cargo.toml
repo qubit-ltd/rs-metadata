@@ -1,0 +1,13 @@
+[package]
+name = "json-source-consumer"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+qubit-metadata = { version = "^0.8", path = "../../..", features = ["json"] }
+qubit-json = "^0.12"
+qubit-budget = { version = "^0.10", features = ["json"] }
+
+[patch.crates-io]
+qubit-json = { path = "../../../../rs-json" }
