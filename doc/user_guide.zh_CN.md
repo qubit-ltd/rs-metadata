@@ -853,10 +853,11 @@ scalar metadata `Value`；若 payload 是 collection，这一步会失败。例�
 ```
 
 此时返回 `MetadataWireDecodeError::InvalidJson`。这不是共享 decoder 的 `Decode` 失败：共享接纳已经完成，
-错误发生在物化 payload 的后续转换阶段。decoder 不会重新扫描原始 JSON。共享语法/接纳错误保留扫描器的
-源坐标；目标 seed 的 `Decode` 错误和物化后的转换错误都不保证保留原始坐标（共享目标 seed 错误的
-line、column 为空）。Schema 和 Filter 也经过相同的接纳及 seed 阶段，其 seed 反序列化失败归为共享
-`Decode`；它们没有 Metadata 的 scalar 转换步骤。
+错误发生在物化 payload 的后续转换阶段。decoder 不会重新扫描原始 JSON。扫描器坐标只适用于词法
+`Syntax` 错误。物化错误可能保留源位置；其他接纳失败的 line、column 可能为空。树接纳成功后，目标 seed
+产生的 `Decode` 错误不会保留原始位置（共享错误的 line、column 为空）；物化后的转换错误也没有原始源坐标。
+Schema 和 Filter 也经过相同的接纳及 seed 阶段，其 seed 反序列化失败归为共享 `Decode`；它们没有
+Metadata 的 scalar 转换步骤。
 
 ## 排障
 

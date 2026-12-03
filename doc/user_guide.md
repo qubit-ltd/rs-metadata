@@ -977,12 +977,14 @@ be stored as one scalar metadata value:
 This returns `MetadataWireDecodeError::InvalidJson`. It is not a shared
 `Decode` failure: the cached tree has already been admitted and the failure
 occurs while converting the materialized payload. The decoder does not replay
-the original JSON. Shared syntax/admission errors retain scanner coordinates;
-target-seed `Decode` errors and this post-materialization conversion error do
-not promise original source coordinates (the shared target-seed line and
-column are absent). Schema and Filter use the same admission/seed stages and
-report their seed deserialization failures as shared `Decode`; they have no
-metadata scalar-conversion step.
+the original JSON. Scanner source coordinates belong to lexical `Syntax`
+errors. Materialization errors may retain source positions, while other
+admission failures may have empty line and column fields. Once the tree has
+been admitted, target-seed `Decode` errors do not retain the original source
+position (their shared line and column are absent), and this post-materialization
+conversion error also has no original source coordinates. Schema and Filter
+use the same admission/seed stages and report their seed deserialization
+failures as shared `Decode`; they have no metadata scalar-conversion step.
 
 ## Troubleshooting
 

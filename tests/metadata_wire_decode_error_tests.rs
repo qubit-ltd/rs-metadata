@@ -360,6 +360,24 @@ fn test_shared_invalid_utf8_retains_offset() {
 }
 
 #[test]
+fn test_metadata_public_decode_coordinates_follow_error_stage() {
+    let lexical = Metadata::decode_json_slice(b"{,").expect_err("malformed JSON must fail lexically");
+    let MetadataWireDecodeError::Syntax(lexical) = lexical else {
+        panic!("lexical input errors must retain Syntax: {lexical:?}");
+    };
+    assert_eq!(lexical.line(), 1);
+    assert_eq!(lexical.column(), 2);
+
+    let early_utf8 = Metadata::decode_json_slice(&[b' ', 0xff]).expect_err("invalid UTF-8 must fail");
+    let MetadataWireDecodeError::Decode(early_utf8) = early_utf8 else {
+        panic!("early UTF-8 decoding errors must retain Decode: {early_utf8:?}");
+    };
+    assert_eq!(early_utf8.kind(), JsonDecodeErrorKind::InvalidUtf8);
+    assert_eq!(early_utf8.line(), None);
+    assert_eq!(early_utf8.column(), None);
+}
+
+#[test]
 fn test_shared_unexpected_top_level_retains_kinds() {
     let mut decoder = JsonDecoder::with_limits(MetadataLimits::default().json_decode());
     let shared = decoder
