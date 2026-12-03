@@ -25,6 +25,8 @@ use qubit_metadata::Metadata;
 use qubit_metadata::MetadataError;
 #[cfg(feature = "filter")]
 use qubit_metadata::MetadataFilter;
+#[cfg(feature = "schema")]
+use qubit_metadata::MetadataSchema;
 use qubit_metadata::MetadataWireEncodeError;
 use qubit_metadata::MetadataWireLimitKind;
 use qubit_metadata::default_json_encode_limits;
@@ -82,6 +84,41 @@ impl Write for ProbeWriter {
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
+}
+
+/// Writer that accepts every byte but reports a failure when flushed.
+struct FlushFailingWriter {
+    bytes: Vec<u8>,
+    flush_calls: usize,
+}
+
+impl Write for FlushFailingWriter {
+    fn write(&mut self, input: &[u8]) -> io::Result<usize> {
+        self.bytes.extend_from_slice(input);
+        Ok(input.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.flush_calls += 1;
+        Err(io::Error::other("flush failed"))
+    }
+}
+
+fn assert_flush_is_caller_owned(encode: impl FnOnce(&mut FlushFailingWriter) -> Result<(), MetadataWireEncodeError>) {
+    let mut writer = FlushFailingWriter {
+        bytes: Vec::new(),
+        flush_calls: 0,
+    };
+
+    encode(&mut writer).expect("JSON writer API should report successful writes");
+    assert!(!writer.bytes.is_empty(), "JSON bytes should have been written");
+    assert_eq!(writer.flush_calls, 0, "the encoder must not flush the writer");
+
+    let error = writer
+        .flush()
+        .expect_err("the caller's flush should report its I/O failure");
+    assert_eq!(error.kind(), io::ErrorKind::Other);
+    assert_eq!(writer.flush_calls, 1);
 }
 
 fn assert_writer_contract(
@@ -207,6 +244,36 @@ fn assert_schema_domain_rejection(
         assert!(Error::source(&error).is_some());
         assert_eq!(probe.writes, 0);
         assert_eq!(probe.bytes, PREFIX);
+    }
+}
+
+#[test]
+fn test_json_writer_methods_leave_flush_to_the_caller() {
+    let metadata = Metadata::new().with("value", 123_i64);
+    assert_flush_is_caller_owned(|writer| metadata.to_json_writer(&mut *writer));
+    assert_flush_is_caller_owned(|writer| {
+        metadata.to_json_writer_with_limits(&mut *writer, default_json_encode_limits())
+    });
+
+    #[cfg(feature = "schema")]
+    {
+        let schema = MetadataSchema::default();
+        assert_flush_is_caller_owned(|writer| schema.to_json_writer(&mut *writer));
+        assert_flush_is_caller_owned(|writer| {
+            schema.to_json_writer_with_limits(&mut *writer, default_json_encode_limits())
+        });
+    }
+
+    #[cfg(feature = "filter")]
+    {
+        let filter = MetadataFilter::builder()
+            .expression(FilterExpression::builder().eq("value", 123_i64).build().unwrap())
+            .build()
+            .unwrap();
+        assert_flush_is_caller_owned(|writer| filter.to_json_writer(&mut *writer));
+        assert_flush_is_caller_owned(|writer| {
+            filter.to_json_writer_with_limits(&mut *writer, default_json_encode_limits())
+        });
     }
 }
 

@@ -21,7 +21,9 @@ Serde 格式。它不绑定存储 provider，不负责定义 provider 的索引�
 能力。`json` 和 `filter` 同时启用时，filter 也支持有界编码；这不改变 `schema` 包含
 `filter` 的关系。编码器先检查值能否表示以及资源 profile 是否允许，再生成完整的紧凑
 JSON 输出。返回 Vec 的 API 会返回该缓冲区；writer API 会先缓冲完整文档再写入，但目标
-I/O 出错时仍可能已经写出部分字节。Filter 接收端限制是瞬态策略，不会序列化。持久化、
+I/O 出错时仍可能已经写出部分字节。writer API 不会调用 `flush`；调用方可传入 `&mut writer`
+保留所有权，再自行决定是否刷新并处理独立的刷新错误，或采用应用自己的持久化策略。因此编码
+方法成功只表示写入调用成功。Filter 接收端限制是瞬态策略，不会序列化。持久化、
 事务、传输、重试和补偿由应用负责。只有在编码 API 显式接收 `limits.json_encode()` 时，
 自定义 `MetadataLimits` 编码 profile 才会生效；解码设置不会改变输出预算。
 
@@ -47,13 +49,15 @@ metadata、schema 和 filter 使用严格的 V1 envelope。未知字段、畸形
 被拒绝。Filter limits 是接收端的瞬态策略，不会序列化。有界 decoder 将不支持版本报告为
 `UnsupportedVersion`；schema envelope 的泛型 Serde 解码拒绝位置式序列，要求规范四字段对象；
 现有对象输出和 V1 版本保持不变。schema `fields` map 的每个值也必须是仅含 `data_type` 和
-`required` 的对象，拒绝位置式字段数组。若已存 V1 schema 使用字段数组，升级前须用经核实确实接受
-该表示的旧版本读取，再由该版本重编码为规范对象；新 decoder 不提供数组回退。泛型 Serde 解码仍使用普通
+`required` 的对象，拒绝位置式字段数组。若已存 schema envelope 或字段使用位置数组，不要假定某个旧版本
+支持这种表示。先用实际保存的样本验证选定的旧 reader，再由它输出规范对象，交给当前候选读取；新 decoder
+不提供数组回退。泛型 Serde 解码仍使用普通
 deserializer 错误通道。
 filter 的 `options` 同样要求恰含 `numeric_comparison_policy` 的对象；V1 envelope decoder
 和直接的 `FilterMatchOptions` 反序列化都会拒绝位置数组。仓库内测试、文档及检索到的下游调用方
-均未依赖位置式 options。若调用方存储了这类数组，升级前须使用经核实确实接受该表示的旧版本读取，再将其重编码为规范对象，
-例如 `{"numeric_comparison_policy":"exact"}`（或对应策略）。序列化后的 V1 输出和 wire 版本不变。
+均未依赖位置式 options。若调用方存储了这类数组，应先用实际样本验证选定的旧 reader，再重编码为规范对象，
+例如 `{"numeric_comparison_policy":"exact"}`（或对应策略），然后交给当前候选读取。序列化后的 V1 输出和
+wire 版本不变。
 
 ## 资源与信任边界
 
@@ -70,8 +74,9 @@ Metadata、Schema 和 Filter slice decoder 共用一个接纳阶段：首先尝�
 如果源树物化失败，接纳阶段会创建独立 decoder session，在原输入上用同一组 limits 和忽略主体值的版本
 seed 重查。该 seed 仍会检查完整语法、重复键和共享预算。重查发现语法或预算错误时优先返回；若重查通过，
 则保留最初的物化错误。这项额外接纳扫描仅用于物化错误路径；其他类型的首阶段错误直接返回。成功接纳后，
-若领域 seed 解码失败，沿用既有的同限额 seed 重放以恢复结构化 decoder 诊断。因此，格式错误、重复键或
-超预算输入都早于版本分类和 V1 领域校验被拒绝。
+版本 seed 和 V1 seed 各自只消费一次缓存树。seed 反序列化失败返回捕获的共享 `Decode` 错误；领域和 filter
+失败则返回该次处理捕获的结构化信息，不会重新扫描原 JSON。这类目标 seed 错误没有原始源位置，因此共享错误
+的 line 和 column 不可用。语法、重复键和共享预算错误仍在接纳阶段、版本分类和 V1 领域检查之前处理。
 
 `MetadataLimitsBuilder::build` 和 `MetadataLimits::validate` 返回
 `MetadataResult`；无效配置由
@@ -87,8 +92,9 @@ Rust 源码兼容性变更：应返回 `MetadataResult`，或使用可通过 `?`
 
 专用 metadata slice decoder 先执行上述共享接纳阶段，再做版本分派，并将 metadata wire seed 应用于已接纳的
 源树，随后才转换成 metadata 领域表示。启用 `serde_json/arbitrary_precision` 时，该路径仍保留原生数字事件。
-领域反序列化失败时，seed 重放可恢复共享 decoder 的结构化诊断；这些错误可能不再保留原始源码坐标。当前
-unique-key decoder 没有额外固定的 127 层容器上限，但仍受配置的通用 JSON 深度预算约束。这些属于实现细节，
+接纳完成后，目标 seed 失败直接返回捕获的共享 `Decode` 错误，不会重新扫描原输入。这类错误没有原始源位置，
+共享错误的 line 和 column 不可用。若 wire payload 已成功物化，但后续无法转换为 scalar metadata 值（例如
+collection payload），则在领域转换阶段返回 `InvalidJson`。当前 unique-key decoder 没有额外固定的 127 层容器上限，但仍受配置的通用 JSON 深度预算约束。这些属于实现细节，
 不是 API 或性能保证。通用 Serde seed 仍依赖外层 deserializer 提供的事件。
 
 启用 `time` 后，`chrono::NaiveDate`、`chrono::NaiveTime`、`chrono::NaiveDateTime` 和
@@ -116,6 +122,10 @@ unique-key decoder 没有额外固定的 127 层容器上限，但仍受配置�
 `matches` 只有在结果明确为 true 时才返回 true。布尔组合遵循确定值优先（`false AND unknown` 为 false，
 `true OR unknown` 为 true），其余混合情况保持 unknown。集合仍按候选逐项比较，并遵循确定结果优先规则。
 数值比较策略需要显式配置；近似比较不适合用于排序或分组。
+
+`lt`、`le`、`gt`、`ge` 谓词的构造与 schema 校验是两个阶段。匹配时，数值遵循
+`NumericComparisonPolicy`，字符串使用现有字典序，其他类型组合产生 unknown。`build_checked` 会单独检查
+已声明字段；`UnknownFilterFieldPolicy::AllowUnchecked` 接受未声明字段时，不会拿该字段的范围操作数做类型校验。
 
 ## 错误分类与脱敏
 

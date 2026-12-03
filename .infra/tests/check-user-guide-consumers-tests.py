@@ -122,11 +122,12 @@ class ConsumerMatrixTests(unittest.TestCase):
             (root / "doc").mkdir()
             for document in ("user_guide.md", "user_guide.zh_CN.md"):
                 shutil.copy2(source_root / "doc" / document, root / "doc" / document)
-            for sibling in ("rs-datatype", "rs-value"):
+            for sibling in ("rs-datatype", "rs-value", "rs-json"):
                 (root.parent / sibling).mkdir()
                 (root.parent / sibling / "Cargo.toml").write_text("[package]\n", encoding="utf-8")
             datatype_path = str((root.parent / "rs-datatype").resolve())
             value_path = str((root.parent / "rs-value").resolve())
+            json_path = str((root.parent / "rs-json").resolve())
             for name in ("README.md", "README.zh_CN.md"):
                 (root / name).write_text(
                     '<!-- readme-json-dependencies:start -->\n```toml\n[dependencies]\nqubit-metadata = "0.7"\n```\n<!-- readme-json-dependencies:end -->\n'
@@ -139,6 +140,7 @@ class ConsumerMatrixTests(unittest.TestCase):
             for args in calls:
                 self.assertIn(f'patch.crates-io.qubit-datatype.path="{datatype_path}"', args)
                 self.assertIn(f'patch.crates-io.qubit-value.path="{value_path}"', args)
+                self.assertIn(f'patch.crates-io.qubit-json.path="{json_path}"', args)
 
     def test_preserves_cli_args_path_patch_and_propagates_cargo_failure(self):
         with tempfile.TemporaryDirectory() as temp:

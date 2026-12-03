@@ -132,6 +132,12 @@ impl FilterExpressionBuilder {
 
     /// Appends `key < value` with logical AND.
     ///
+    /// This constructs the predicate without checking a schema. At match time,
+    /// numeric operands use the configured comparison policy, strings use
+    /// their existing lexicographic order, and other type combinations produce
+    /// an unknown match outcome. A schema check is separate and is performed
+    /// by [`crate::MetadataFilterBuilder::build_checked`].
+    ///
     /// # Type Parameters
     ///
     /// * `T` - Value type converted into the stored representation.
@@ -157,6 +163,12 @@ impl FilterExpressionBuilder {
     }
 
     /// Appends `key <= value` with logical AND.
+    ///
+    /// This constructs the predicate without checking a schema. At match time,
+    /// numeric operands use the configured comparison policy, strings use
+    /// their existing lexicographic order, and other type combinations produce
+    /// an unknown match outcome. A schema check is separate and is performed
+    /// by [`crate::MetadataFilterBuilder::build_checked`].
     ///
     /// # Type Parameters
     ///
@@ -184,6 +196,12 @@ impl FilterExpressionBuilder {
 
     /// Appends `key > value` with logical AND.
     ///
+    /// This constructs the predicate without checking a schema. At match time,
+    /// numeric operands use the configured comparison policy, strings use
+    /// their existing lexicographic order, and other type combinations produce
+    /// an unknown match outcome. A schema check is separate and is performed
+    /// by [`crate::MetadataFilterBuilder::build_checked`].
+    ///
     /// # Type Parameters
     ///
     /// * `T` - Value type converted into the stored representation.
@@ -209,6 +227,12 @@ impl FilterExpressionBuilder {
     }
 
     /// Appends `key >= value` with logical AND.
+    ///
+    /// This constructs the predicate without checking a schema. At match time,
+    /// numeric operands use the configured comparison policy, strings use
+    /// their existing lexicographic order, and other type combinations produce
+    /// an unknown match outcome. A schema check is separate and is performed
+    /// by [`crate::MetadataFilterBuilder::build_checked`].
     ///
     /// # Type Parameters
     ///

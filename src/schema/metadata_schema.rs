@@ -63,7 +63,9 @@ use crate::wire::StrictStringMapSeed;
 #[cfg(feature = "json")]
 use crate::wire::admit_metadata_wire_json;
 #[cfg(feature = "json")]
-use crate::wire::decode_from_unique_tree_or_replay;
+use crate::wire::admitted_tree_decode_error;
+#[cfg(feature = "json")]
+use crate::wire::decode_from_unique_tree;
 
 /// Schema for metadata fields.
 ///
@@ -244,10 +246,8 @@ impl MetadataSchema {
             .map_err(crate::MetadataWireDecodeError::InvalidLimits)?;
         let document =
             admit_metadata_wire_json(input, limits.json_decode()).map_err(crate::MetadataWireDecodeError::from)?;
-        let version = decode_from_unique_tree_or_replay(document.as_value(), input, limits.json_decode(), || {
-            MetadataWireVersionSeed
-        })
-        .map_err(crate::MetadataWireDecodeError::from)?;
+        let version = decode_from_unique_tree(document.as_value(), || MetadataWireVersionSeed)
+            .map_err(|error| crate::MetadataWireDecodeError::from(admitted_tree_decode_error(error, input.len())))?;
         if version != METADATA_SCHEMA_WIRE_VERSION_V1 {
             return Err(crate::MetadataWireDecodeError::UnsupportedVersion {
                 expected: METADATA_SCHEMA_WIRE_VERSION_V1,
@@ -255,7 +255,7 @@ impl MetadataSchema {
             });
         }
         let error_slot = Rc::new(RefCell::new(None));
-        let wire = decode_from_unique_tree_or_replay(document.as_value(), input, limits.json_decode(), || {
+        let wire = decode_from_unique_tree(document.as_value(), || {
             MetadataSchemaWireV1Seed::new(
                 StrictStringMapSeed::new(limits.max_schema_fields(), limits.max_key_bytes())
                     .with_error_slot(Rc::clone(&error_slot)),
@@ -263,7 +263,7 @@ impl MetadataSchema {
         })
         .map_err(|error| {
             error_slot.borrow_mut().take().map_or_else(
-                || Into::<crate::MetadataWireDecodeError>::into(error),
+                || crate::MetadataWireDecodeError::from(admitted_tree_decode_error(error, input.len())),
                 crate::MetadataWireDecodeError::Domain,
             )
         })?;
@@ -323,8 +323,11 @@ impl MetadataSchema {
     /// the first write to `writer`. A budget or serialization failure leaves
     /// the destination untouched by this operation. A destination I/O error
     /// may leave a written prefix; this method does not provide atomic writes
-    /// or rollback. Applications own persistence and retry semantics. Decode
-    /// limits do not affect output budgets; use
+    /// or rollback. Applications own persistence and retry semantics. Passing
+    /// `&mut writer` retains access to the writer after this call. This method
+    /// does not call `flush`; if buffered output must be flushed, call
+    /// `flush` yourself and handle its separate I/O error. Decode limits do
+    /// not affect output budgets; use
     /// [`Self::to_json_writer_with_limits`] to provide explicit output budgets.
     ///
     /// # Returns
@@ -365,8 +368,11 @@ impl MetadataSchema {
     /// the first write to `writer`. A budget or serialization failure leaves
     /// the destination untouched by this operation. A destination I/O error
     /// may leave a written prefix; this method does not provide atomic writes
-    /// or rollback. Applications own persistence and retry semantics. Output
-    /// budgets come only from the explicitly supplied `limits`; decode limits
+    /// or rollback. Applications own persistence and retry semantics. Passing
+    /// `&mut writer` retains access to the writer after this call. This method
+    /// does not call `flush`; if buffered output must be flushed, call
+    /// `flush` yourself and handle its separate I/O error. Output budgets come
+    /// only from the explicitly supplied `limits`; decode limits
     /// do not affect them.
     ///
     /// # Returns

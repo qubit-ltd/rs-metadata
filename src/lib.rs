@@ -95,7 +95,9 @@
 //! JSON traversal budget. See the [bounded JSON decoding guide](https://github.com/qubit-ltd/rs-metadata/blob/main/doc/user_guide.md#bounded-json-decoding)
 //! and [bounded JSON encoding guide](https://github.com/qubit-ltd/rs-metadata/blob/main/doc/user_guide.md#bounded-json-encoding)
 //! for configuration and writer behavior. Writer helpers buffer the complete
-//! document; a destination I/O error may leave a written prefix.
+//! document; a destination I/O error may leave a written prefix. They do not
+//! call `flush`. Pass `&mut writer` to keep ownership, then explicitly flush
+//! and handle that separate I/O result when the writer buffers output.
 //! The dedicated decoder first admits and materializes the complete unique-key
 //! JSON source under shared JSON budgets. After admission, a legal unknown
 //! version is classified as unsupported before its body is interpreted. V1
@@ -104,8 +106,9 @@
 //! materialization fails, an independent session with the same limits rechecks
 //! the complete input so later syntax or shared-budget errors take precedence;
 //! if rechecking succeeds, the original materialization error is retained.
-//! This admission recheck runs only for materialization errors. Domain seed
-//! failures retain their existing same-limit replay for structured diagnostics.
+//! This admission recheck runs only for materialization errors. Once admission
+//! succeeds, version and V1 seed failures retain their captured error directly;
+//! domain and filter failures return their captured structured facts.
 //!
 //! ## Temporal V1 migration
 //!

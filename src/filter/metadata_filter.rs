@@ -55,7 +55,9 @@ use crate::wire::MetadataWireVersionSeed;
 #[cfg(feature = "json")]
 use crate::wire::admit_metadata_wire_json;
 #[cfg(feature = "json")]
-use crate::wire::decode_from_unique_tree_or_replay;
+use crate::wire::admitted_tree_decode_error;
+#[cfg(feature = "json")]
+use crate::wire::decode_from_unique_tree;
 
 /// An expression, its matching policy, and its resource limits.
 ///
@@ -306,10 +308,8 @@ impl MetadataFilter {
             .map_err(crate::MetadataWireDecodeError::InvalidLimits)?;
         let document =
             admit_metadata_wire_json(input, limits.json_decode()).map_err(crate::MetadataWireDecodeError::from)?;
-        let version = decode_from_unique_tree_or_replay(document.as_value(), input, limits.json_decode(), || {
-            MetadataWireVersionSeed
-        })
-        .map_err(crate::MetadataWireDecodeError::from)?;
+        let version = decode_from_unique_tree(document.as_value(), || MetadataWireVersionSeed)
+            .map_err(|error| crate::MetadataWireDecodeError::from(admitted_tree_decode_error(error, input.len())))?;
         if version != METADATA_FILTER_WIRE_VERSION_V1 {
             return Err(crate::MetadataWireDecodeError::UnsupportedVersion {
                 expected: METADATA_FILTER_WIRE_VERSION_V1,
@@ -317,12 +317,12 @@ impl MetadataFilter {
             });
         }
         let error_slot = Rc::new(RefCell::new(None));
-        let wire = decode_from_unique_tree_or_replay(document.as_value(), input, limits.json_decode(), || {
+        let wire = decode_from_unique_tree(document.as_value(), || {
             MetadataFilterWireV1Seed::new(receiver_filter_limits, Rc::clone(&error_slot))
         })
         .map_err(|error| {
             error_slot.borrow_mut().take().map_or_else(
-                || Into::<crate::MetadataWireDecodeError>::into(error),
+                || crate::MetadataWireDecodeError::from(admitted_tree_decode_error(error, input.len())),
                 crate::MetadataWireDecodeError::Filter,
             )
         })?;
@@ -382,7 +382,10 @@ impl MetadataFilter {
     /// untouched. An I/O error during writing may leave a prefix in the writer;
     /// this method does not provide atomicity, rollback, or automatic retries.
     /// Applications are responsible for persistence and retry decisions.
-    /// The default profile is returned by
+    /// Passing `&mut writer` retains access to the writer after this call.
+    /// This method does not call `flush`; if buffered output must be flushed,
+    /// call `flush` yourself and handle its separate I/O error. The default
+    /// profile is returned by
     /// [`crate::default_json_encode_limits`]; decode limits do not affect
     /// the output budget.
     ///
@@ -418,8 +421,11 @@ impl MetadataFilter {
     /// preflight, budget, or serialization error therefore leaves the writer
     /// untouched. An I/O error during writing may leave a prefix in the writer;
     /// this method does not provide atomicity, rollback, or automatic retries.
-    /// Applications are responsible for persistence and retry decisions. The
-    /// supplied [`JsonEncodeLimits`] controls encoding; decode limits do not
+    /// Applications are responsible for persistence and retry decisions.
+    /// Passing `&mut writer` retains access to the writer after this call.
+    /// This method does not call `flush`; if buffered output must be flushed,
+    /// call `flush` yourself and handle its separate I/O error. The supplied
+    /// [`JsonEncodeLimits`] controls encoding; decode limits do not
     /// affect the output budget.
     ///
     /// # Type Parameters

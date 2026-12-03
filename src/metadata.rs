@@ -68,7 +68,9 @@ use crate::wire::StrictStringMapValueSeed;
 #[cfg(feature = "json")]
 use crate::wire::admit_metadata_wire_json;
 #[cfg(feature = "json")]
-use crate::wire::decode_from_unique_tree_or_replay;
+use crate::wire::admitted_tree_decode_error;
+#[cfg(feature = "json")]
+use crate::wire::decode_from_unique_tree;
 
 /// A structured, key-sorted, typed key-value store for metadata fields.
 ///
@@ -236,10 +238,8 @@ impl Metadata {
             .map_err(crate::MetadataWireDecodeError::InvalidLimits)?;
         let document =
             admit_metadata_wire_json(input, limits.json_decode()).map_err(crate::MetadataWireDecodeError::from)?;
-        let version = decode_from_unique_tree_or_replay(document.as_value(), input, limits.json_decode(), || {
-            MetadataWireVersionSeed
-        })
-        .map_err(crate::MetadataWireDecodeError::from)?;
+        let version = decode_from_unique_tree(document.as_value(), || MetadataWireVersionSeed)
+            .map_err(|error| crate::MetadataWireDecodeError::from(admitted_tree_decode_error(error, input.len())))?;
         if version != METADATA_WIRE_VERSION_V1 {
             return Err(crate::MetadataWireDecodeError::UnsupportedVersion {
                 expected: METADATA_WIRE_VERSION_V1,
@@ -247,7 +247,7 @@ impl Metadata {
             });
         }
         let error_slot = Rc::new(RefCell::new(None));
-        let wire = decode_from_unique_tree_or_replay(document.as_value(), input, limits.json_decode(), || {
+        let wire = decode_from_unique_tree(document.as_value(), || {
             MetadataWireV1Seed::new(
                 StrictStringMapValueSeed::new(
                     limits.max_metadata_entries(),
@@ -259,7 +259,7 @@ impl Metadata {
         })
         .map_err(|error| {
             error_slot.borrow_mut().take().map_or_else(
-                || Into::<crate::MetadataWireDecodeError>::into(error),
+                || crate::MetadataWireDecodeError::from(admitted_tree_decode_error(error, input.len())),
                 crate::MetadataWireDecodeError::Domain,
             )
         })?;
@@ -279,9 +279,10 @@ impl Metadata {
     ///
     /// Returns [`crate::MetadataWireEncodeError`] when the JSON value or
     /// metadata wire contract rejects the value, output exceeds a configured
-    /// budget, serialization fails, or the destination writer rejects bytes.
-    /// Wire-contract failures preserve their
-    /// [`MetadataError::WireLimitExceeded`] source in the `Domain` variant.
+    /// budget, or serialization fails. This method writes to its owned `Vec`
+    /// and does not return a destination-writer I/O error. Wire-contract
+    /// failures preserve their [`MetadataError::WireLimitExceeded`] source in
+    /// the `Domain` variant.
     #[cfg(feature = "json")]
     pub fn to_json_vec(&self) -> Result<Vec<u8>, crate::MetadataWireEncodeError> {
         self.to_json_vec_with_limits(crate::metadata_limits::default_json_encode_limits())
@@ -355,7 +356,10 @@ impl Metadata {
     /// the first write to `writer`. A budget or serialization failure leaves
     /// the destination untouched by this operation. A destination I/O error
     /// may leave a written prefix; this method does not provide atomic writes
-    /// or rollback. Applications own persistence and retry semantics.
+    /// or rollback. Applications own persistence and retry semantics. Pass
+    /// `&mut writer` to retain access to the writer after this call. This
+    /// method does not call `flush`; if buffered output must be flushed, call
+    /// `flush` yourself and handle its separate I/O error.
     ///
     /// Output budgets use the default encoding profile. Decode limits do not
     /// affect them; use [`Self::to_json_writer_with_limits`] to provide
@@ -396,9 +400,12 @@ impl Metadata {
     /// the first write to `writer`. A budget or serialization failure leaves
     /// the destination untouched by this operation. A destination I/O error
     /// may leave a written prefix; this method does not provide atomic writes
-    /// or rollback. Applications own persistence and retry semantics. Output
-    /// budgets come only from the explicitly supplied `limits`; decode limits
-    /// do not affect them.
+    /// or rollback. Applications own persistence and retry semantics. Passing
+    /// `&mut writer` retains access to the writer after this call. This method
+    /// does not call `flush`; if buffered output must be flushed, call
+    /// `flush` yourself and handle its separate I/O error. Output budgets come
+    /// only from the explicitly supplied `limits`; decode limits do not
+    /// affect them.
     ///
     /// # Returns
     ///

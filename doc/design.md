@@ -26,7 +26,10 @@ bounded encoding for filters; this does not change the fact that `schema`
 includes `filter`. Encoders check value representability and the configured
 resource profile before producing compact JSON output. Vector APIs return that
 buffer; writer APIs buffer the complete document before writing, but a
-destination I/O error can still leave partial bytes at the destination.
+destination I/O error can still leave partial bytes at the destination. Writer
+methods do not call `flush`; callers retain ownership by passing `&mut writer`
+and decide whether to flush, handle that separate error, or apply a persistence
+strategy. A successful encode return therefore reports write success only.
 Receiver-side filter limits are transient and are not serialized. Applications
 own persistence, transaction, transport, retry, and compensation semantics. A
 custom `MetadataLimits` encode profile is used only when the caller passes
@@ -66,18 +69,20 @@ four-field object. Existing object output and the V1 version remain unchanged;
 generic Serde decoding retains its ordinary deserializer error channel.
 Each value in the schema `fields` map must itself be an object containing
 exactly `data_type` and `required`; positional field arrays are rejected.
-Consumers with stored V1 schemas that use positional field arrays must read
-them with an older library version verified to accept that representation and
-re-serialize them as canonical objects before upgrading. The new decoder does
-not provide an array fallback.
+For any stored positional schema envelope or field array, do not assume a
+particular older release accepts it. Verify a selected legacy reader against
+the actual stored sample, then have that reader emit the canonical object
+representation before passing it to the current candidate. The new decoder
+does not provide an array fallback.
 Filter `options` likewise requires an object containing exactly
 `numeric_comparison_policy`; positional arrays are rejected by both the V1
 envelope decoder and direct `FilterMatchOptions` deserialization. No in-repo
 tests, documentation, or searched downstream callers rely on positional
-options. Callers storing such arrays must read them with an older library
-version verified to accept that representation and re-serialize them as the canonical object
+options. For stored positional options, verify a selected legacy reader against
+the actual sample, then re-serialize them as the canonical object
 `{"numeric_comparison_policy":"exact"}` (or the corresponding policy) before
-upgrading. Serialized V1 output and the wire version do not change.
+passing them to the current candidate. Serialized V1 output and the wire
+version do not change.
 
 ## Resource and trust boundaries
 
@@ -105,10 +110,14 @@ and shared-budget validation. A recheck syntax or budget error takes
 precedence; if the recheck succeeds, admission preserves the initial
 materialization error. This extra admission pass is limited to the
 materialization-error path. Initial errors that are not materialization errors
-are returned directly. When a domain seed fails after successful admission,
-the existing same-limit seed replay recovers the structured decoder
-diagnostic. Consequently, malformed, duplicate-key, or over-budget input is
-rejected before version classification or V1 domain checks.
+are returned directly. After successful admission, the version seed and then
+the V1 seed each consume the cached tree once. A seed deserialization failure
+returns its captured shared `Decode` error; structured domain and filter
+failures return the facts captured during that pass. The original JSON is not
+replayed. Such target-seed errors have no original source position, so their
+shared error line and column are unavailable. Syntax, duplicate-key, and
+shared-budget errors are still checked during admission before version
+classification or V1 domain checks.
 
 `MetadataLimitsBuilder::build` and `MetadataLimits::validate` return
 `MetadataResult`, with invalid configuration represented by
@@ -129,9 +138,12 @@ The dedicated metadata slice decoder uses the shared admission stage above,
 then applies version dispatch and the metadata wire seed to the admitted tree
 before converting values into the metadata domain representation. This path
 preserves native number events when `serde_json/arbitrary_precision` is
-enabled. The seed replay on a domain deserialization failure can recover the
-shared decoder's structured diagnostics; those errors may no longer retain
-original source coordinates. The current unique-key decoder has no additional
+enabled. After admission, a target seed failure returns the captured shared
+`Decode` error without replaying the source. Target-seed errors have no original
+source position; their shared line and column are unavailable. A wire payload
+that materializes successfully but cannot convert to a scalar metadata value,
+such as a collection payload, instead produces `InvalidJson` during the
+subsequent domain conversion. The current unique-key decoder has no additional
 fixed 127-container limit; the configured generic JSON depth budget still
 applies. These are implementation details, not API or performance guarantees.
 Generic Serde seeds continue to depend on the events supplied by their outer
@@ -181,6 +193,13 @@ other mixed cases remain unknown. Membership retains its per-candidate
 comparison and definite-result precedence.
 Numeric comparison policy is explicit, and approximate comparisons are not
 appropriate for ordering or grouping.
+
+The `lt`, `le`, `gt`, and `ge` predicates are constructed independently of
+schema validation. At match time, numeric values follow
+`NumericComparisonPolicy`, strings use their existing lexicographic ordering,
+and other type combinations yield unknown. `build_checked` separately checks
+declared fields; `UnknownFilterFieldPolicy::AllowUnchecked` accepts an
+undeclared field without checking its range operand against a field type.
 
 ## Error taxonomy and redaction
 
