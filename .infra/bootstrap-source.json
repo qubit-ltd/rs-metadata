@@ -132,7 +132,7 @@
     },
     ".infra/ci/local-path-dependencies.tsv": {
       "executable": false,
-      "sha256": "70adf487b1cf55f186c13276b7d69a7b9398bef86379fff9ba2064e482dcc98d"
+      "sha256": "55daffe649eafcd4db3982b4a7d2c3951c341ce583b10906dda9bc377c15390e"
     }
   },
   "package_sha256": "e053c57885bfe51630328a7b94cad190a5c9c7b38942a9ad7739096a0fc18729",
