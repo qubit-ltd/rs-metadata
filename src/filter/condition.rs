@@ -33,8 +33,12 @@ use crate::MetadataResult;
 /// of concrete values can also be unknown when their types or operations are
 /// incompatible or a numeric comparison fails; compatible numeric types follow
 /// the configured [`NumericComparisonPolicy`], and values are not implicitly
-/// converted. Unknown remains unknown under logical negation, so `ne`, negated
-/// comparisons, and `not_in_set` cannot bypass an incomparable type.
+/// converted. Range operators compare numeric values using that policy and
+/// compare strings in their existing lexicographic order; other type
+/// combinations produce an unknown outcome. Constructing a range condition
+/// does not validate it against a schema. Unknown remains unknown under logical
+/// negation, so `ne`, negated comparisons, and `not_in_set` cannot bypass an
+/// incomparable type.
 /// Existence conditions define presence in terms of a concrete value and return
 /// definite Boolean outcomes. Membership conditions compare candidates
 /// individually and prefer a definite result over an unknown candidate.

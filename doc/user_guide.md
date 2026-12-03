@@ -379,6 +379,19 @@ true when no concrete value is stored; consequently, `exists("key").not()` is
 also true. Boolean composition uses dominance: `false AND unknown` is `false`,
 `true OR unknown` is `true`, and the remaining mixed cases stay unknown.
 
+The `lt`, `le`, `gt`, and `ge` builder methods only construct range predicates;
+they do not validate an operand against a schema. Matching compares numeric
+operands under `NumericComparisonPolicy` and strings in their existing
+lexicographic order. Other type combinations produce unknown, so
+an isolated range predicate does not match; compound expressions still use
+the three-valued AND/OR rules above. When a schema is available,
+`build_checked` separately validates declared fields: numeric
+representations are compatible with numeric fields, while a string operand
+for a numeric field is rejected at build time. With
+`UnknownFilterFieldPolicy::AllowUnchecked`, an undeclared field can be accepted
+without range-type validation; the comparison still follows runtime matching
+rules.
+
 ```rust
 use qubit_metadata::FilterExpression;
 use qubit_metadata::Metadata;
@@ -625,8 +638,10 @@ decode session with the same limits and rechecks the complete input using a
 seed that ignores body values. A syntax or shared-budget error from this
 recheck takes precedence; if the recheck succeeds, the original materialization
 error is retained. This extra admission scan occurs only on the materialization
-failure path. Domain seed failures retain their existing same-limit replay for
-structured diagnostics. Tightening `FilterLimits` does not stop source-tree
+failure path. After admission, each version and V1 seed consumes the cached
+tree once. Serde seed failures use their captured error; domain and filter
+failures return their captured structured details without replaying the input.
+Tightening `FilterLimits` does not stop source-tree
 materialization, so configure both generic JSON budgets and domain limits.
 Filter limits are transient receiver-side policy and are not serialized. Individual JSON strings
 and embedded value payloads may still require temporary allocations bounded by
@@ -754,6 +769,39 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 This is an entry-level exercise, not a storage implementation. The application
 still owns transactions, sending, retries, and compensation for I/O failures.
+
+The writer methods take their generic writer by value. Pass a mutable borrow to
+keep the `File` available after encoding. A successful method return means its
+write calls succeeded; it does not flush the writer. If the writer buffers
+output, flush it explicitly and handle that separate error. `File::create`
+creates or truncates the selected path; choose that policy at your application
+boundary:
+
+```rust
+use std::fs::File;
+use std::io::Write;
+use std::path::Path;
+
+use qubit_budget::json::JsonEncodeLimits;
+use qubit_metadata::Metadata;
+
+fn encode_metadata_file(
+    metadata: &Metadata,
+    limits: JsonEncodeLimits,
+    path: impl AsRef<Path>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut file = File::create(path)?;
+    metadata.to_json_writer_with_limits(&mut file, limits)?;
+    file.flush()?;
+    Ok(())
+}
+```
+
+The `?` on `to_json_writer_with_limits` reports encoding or write failures;
+the `?` on `flush` reports the later flush failure. `flush` is not a durability
+or transaction guarantee. The application still owns atomic replacement,
+transaction boundaries, retries, and compensation for partial output.
+
 `to_json_vec` and `to_json_writer` use the default output budget; when a
 `MetadataLimits` value contains a custom encode profile, pass
 `limits.json_encode()` explicitly. Changing `json_decode` does not change that
@@ -855,10 +903,17 @@ Do not hand-author these structures unless the versioned format is part of your
 integration contract; prefer the public Serde implementations.
 
 Each value in a schema's `fields` map must be an object containing exactly
-`data_type` and `required`; positional field arrays are rejected. If stored V1
-schemas use positional field arrays, read them with the previous library
-version and re-serialize them as canonical objects before upgrading. The new
-decoder has no array fallback.
+`data_type` and `required`; positional field arrays are rejected. If persisted
+V1 samples use positional arrays for the schema envelope, a field, or filter `options`,
+do not assume a particular older release accepts them. Select a legacy reader
+that you have verified against the actual stored sample, read that sample with
+it, and re-serialize the result as canonical objects before giving it to the
+current candidate. For example, a schema envelope uses named fields such as
+`{"version":1,"fields":{"tenant":{"data_type":"string","required":true}},"unknown_metadata_field_policy":"reject","unknown_filter_field_policy":"reject"}`;
+each field is an object, and filter options use
+`{"numeric_comparison_policy":"exact"}`. The current decoder rejects
+position arrays at all three boundaries and has no array fallback. Existing
+canonical object output and V1 behavior are unchanged.
 
 `Metadata` and `MetadataSchema` are unbounded in memory. Their V1 wire
 contract limits maps to 4,096 entries and keys to 256 UTF-8 bytes. Generic
@@ -909,6 +964,25 @@ when the caller explicitly chose that policy before conversion. Existing code
 that manually constructs `InvalidJson` can continue to do so, while matches
 that assumed it covered all JSON failures should add a `Decode` arm. Error text
 and source-chain depth are not compatibility guarantees.
+
+`InvalidJson` has a separate, reachable metadata path: the wire seed first
+materializes a payload, then conversion to a scalar metadata `Value` can fail.
+For example, a `collection` payload is valid as a wire payload shape but cannot
+be stored as one scalar metadata value:
+
+```json
+{"version":1,"values":{"x":{"collection":{"int64":[1]}}}}
+```
+
+This returns `MetadataWireDecodeError::InvalidJson`. It is not a shared
+`Decode` failure: the cached tree has already been admitted and the failure
+occurs while converting the materialized payload. The decoder does not replay
+the original JSON. Shared syntax/admission errors retain scanner coordinates;
+target-seed `Decode` errors and this post-materialization conversion error do
+not promise original source coordinates (the shared target-seed line and
+column are absent). Schema and Filter use the same admission/seed stages and
+report their seed deserialization failures as shared `Decode`; they have no
+metadata scalar-conversion step.
 
 ## Troubleshooting
 

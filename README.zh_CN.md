@@ -135,6 +135,10 @@ Metadata 和 schema 的有界 JSON 编码遇到 V1 wire 限额时，会返回
   布尔组合遵循确定值优先的规则：`false AND unknown` 为 `false`，`true OR unknown` 为 `true`；
   其余混合情况保持 `unknown`。
   具体示例见[Filter 的三值逻辑](doc/user_guide.zh_CN.md#filter-的三值逻辑)。
+- 范围表达式可以先构造，不要求此时提供 schema。匹配时，数值比较遵循
+  `NumericComparisonPolicy`，字符串按现有字典序比较，其他类型组合结果为 `unknown`。
+  `build_checked` 会另行检查已声明字段；若设置
+  `UnknownFilterFieldPolicy::AllowUnchecked`，未声明字段可跳过该字段的范围类型校验。
 - 存储 metadata 的 schema 校验仍严格要求具体字段类型；filter 的 schema 检查则允许兼容的
   数值表示。
 - `MetadataLimits::default()` 包含 byte、depth、node、sequence/map、key/string/number/payload

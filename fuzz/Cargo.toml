@@ -34,3 +34,6 @@ path = "fuzz_targets/decode_metadata_filter.rs"
 test = false
 doc = false
 bench = false
+
+[patch.crates-io]
+qubit-json = { path = "../../rs-json" }

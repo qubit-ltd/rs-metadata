@@ -339,6 +339,12 @@ assert!(filter.matches(&metadata));
 `not_exists` 为 true；所以 `exists("key").not()` 也为 true。布尔组合遵循确定值优先：
 `false AND unknown` 为 `false`，`true OR unknown` 为 `true`，其余混合情况保持 unknown。
 
+`lt`、`le`、`gt`、`ge` builder 方法只负责构造范围谓词，不会在构造时拿 schema 校验操作数。
+匹配阶段的数值比较遵循 `NumericComparisonPolicy`，字符串按现有字典序比较；其他类型组合会得到
+unknown，因此单独使用该范围谓词时不会匹配；组合表达式仍按前述三值 AND/OR 规则求值。有 schema 时，`build_checked` 会单独
+检查已声明字段：兼容的数值表示可用于数值字段，但整数型字段配字符串操作数会在构造检查阶段被拒绝。
+若设置 `UnknownFilterFieldPolicy::AllowUnchecked`，未声明字段可以跳过范围类型校验；运行时仍按上述匹配规则比较。
+
 ```rust
 use qubit_metadata::FilterExpression;
 use qubit_metadata::Metadata;
@@ -558,8 +564,9 @@ key 256 个 UTF-8 字节。`MetadataLimits` 将这些 metadata 领域限制与�
 
 如果源树物化本身失败，接纳阶段会创建独立 decoder session，并使用同一组 limits 和忽略主体值的 seed 重查
 完整输入。重查得到的语法或共享预算错误优先返回；若重查通过，则保留最初的物化错误。这项额外的接纳扫描
-只发生在物化失败路径。领域 seed 的失败仍沿用原有的同限额重放，以保留结构化诊断。收紧 `FilterLimits`
-不会阻止源树物化，因此应同时配置通用 JSON 预算和领域限制。
+只发生在物化失败路径。接纳成功后，版本 seed 和 V1 seed 各消费缓存树一次。Serde seed
+失败使用本次捕获的错误；Domain 和 Filter 失败直接返回已捕获的结构化详情，不会重放原输入。
+收紧 `FilterLimits` 不会阻止源树物化，因此应同时配置通用 JSON 预算和领域限制。
 Filter limits 是接收端瞬态策略，不会被序列化。单个 JSON
 字符串和嵌套 value 仍可能产生临时分配，但会受到外层输入字节上限约束。通用
 `serde::Deserialize` 适用于外层已经受控的协议。
@@ -676,7 +683,37 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
 <!-- bounded-json-encoding-example:end -->
 
 这只是帮助熟悉 API 的入门练习，并未实现存储。真实应用仍需负责事务、发送、重试，以及
-I/O 失败后的补偿。`to_json_vec` 和 `to_json_writer` 使用默认输出预算；若
+I/O 失败后的补偿。
+
+writer 方法的泛型参数会接收 writer 本身。传入 `&mut` 借用，编码后仍能使用原来的 `File`。
+方法成功表示本次写入调用成功；它不会替调用方执行 `flush`。如果 writer 会缓冲输出，调用方
+应按需要显式刷新，并单独处理刷新错误。`File::create` 会新建文件或截断已有文件，应用应在自己的
+边界决定是否采用这种策略：
+
+```rust
+use std::fs::File;
+use std::io::Write;
+use std::path::Path;
+
+use qubit_budget::json::JsonEncodeLimits;
+use qubit_metadata::Metadata;
+
+fn encode_metadata_file(
+    metadata: &Metadata,
+    limits: JsonEncodeLimits,
+    path: impl AsRef<Path>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut file = File::create(path)?;
+    metadata.to_json_writer_with_limits(&mut file, limits)?;
+    file.flush()?;
+    Ok(())
+}
+```
+
+第一个 `?` 处理编码或写入失败，第二个 `?` 处理随后发生的 flush 失败。`flush` 不代表数据已
+持久化，也不提供事务保证。应用仍需决定如何做原子替换、划分事务、重试以及补偿部分写入。
+
+`to_json_vec` 和 `to_json_writer` 使用默认输出预算；若
 `MetadataLimits` 配置了自定义编码 profile，调用时要显式传入 `limits.json_encode()`。
 修改 `json_decode` 不会改变输出 profile。启用 `schema` feature 后，`MetadataSchema`
 也提供同一组 `to_json_vec*` 和 `to_json_writer*` 方法。 Metadata 和 schema 的有界编码遇到 V1 wire 限额时都会返回 `Domain(MetadataError::WireLimitExceeded { kind, value, maximum })`，并优先于 JSON 输出预算检查。原先针对 schema 限额匹配 `Json` 的调用方应改为匹配 `Domain` 并读取这些字段；普通 Serde 序列化错误仍为 `Json`。
@@ -763,8 +800,12 @@ Metadata、schema 和 filter 都通过严格的 V1 envelope 序列化。未知�
 除非版本化格式本身是集成契约，否则不要手写这些结构，优先使用公开的 Serde 实现。
 
 schema 的 `fields` map 中每个值必须是仅含 `data_type` 和 `required` 的对象；位置式字段数组会被
-拒绝。若已存 V1 schema 使用字段数组，升级前应使用旧版本读取，再以旧版本重编码为规范对象；
-新 decoder 不提供数组回退。
+拒绝。若已存 V1 样本在 schema envelope、field 或 filter `options` 中使用位置数组，不要假定某个旧版
+一定支持这种形式。先选定一个旧 reader，并用实际保存的样本验证它确实能读取；再让该 reader 将内容
+重编码为规范对象，最后交给当前候选复读。例如 schema envelope 使用带名称的字段：
+`{"version":1,"fields":{"tenant":{"data_type":"string","required":true}},"unknown_metadata_field_policy":"reject","unknown_filter_field_policy":"reject"}`；
+field 自身也是对象，filter options 则形如 `{"numeric_comparison_policy":"exact"}`。当前 decoder
+会在这三处拒绝位置数组，不提供数组回退。规范对象输出和现有 V1 行为保持不变。
 
 `Metadata` 和 `MetadataSchema` 在内存模型中不限制条目数和 key 长度。其 V1 wire 契约将
 map 条目数限制为 4,096，key 长度限制为 256 个 UTF-8 字节。通用 Serde 序列化返回
@@ -803,6 +844,19 @@ Schema 聚合校验仍通过 `MetadataValidationError::issues()` 保留全部问
 展示文本。标准 metadata 入口使用 `Redacted` 诊断策略。只有调用方在转换前明确选择
 `Detailed` 时，详细来源才会保留。仍可手工构造旧的 `InvalidJson`；如果原有匹配代码假设它
 涵盖所有 JSON 失败，应增加 `Decode` 分支。错误字符串和来源链深度不属于兼容性保证。
+
+`InvalidJson` 还有一条可实际触发的 Metadata 专属路径：wire seed 先物化 payload，随后再将它转换为
+scalar metadata `Value`；若 payload 是 collection，这一步会失败。例如：
+
+```json
+{"version":1,"values":{"x":{"collection":{"int64":[1]}}}}
+```
+
+此时返回 `MetadataWireDecodeError::InvalidJson`。这不是共享 decoder 的 `Decode` 失败：共享接纳已经完成，
+错误发生在物化 payload 的后续转换阶段。decoder 不会重新扫描原始 JSON。共享语法/接纳错误保留扫描器的
+源坐标；目标 seed 的 `Decode` 错误和物化后的转换错误都不保证保留原始坐标（共享目标 seed 错误的
+line、column 为空）。Schema 和 Filter 也经过相同的接纳及 seed 阶段，其 seed 反序列化失败归为共享
+`Decode`；它们没有 Metadata 的 scalar 转换步骤。
 
 ## 排障
 

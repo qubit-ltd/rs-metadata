@@ -165,6 +165,12 @@ for stage and version-dispatch details.
   usual dominance rules: `false AND unknown` is `false`, while
   `true OR unknown` is `true`; the remaining mixed cases stay `unknown`.
   For a concrete example, see [Three-valued filter semantics](doc/user_guide.md#three-valued-filter-semantics).
+- Range expressions can be constructed without a schema. During matching,
+  numeric comparisons follow `NumericComparisonPolicy`, strings use their
+  existing lexicographic order, and other type combinations produce unknown.
+  `build_checked` separately checks declared fields; with
+  `UnknownFilterFieldPolicy::AllowUnchecked`, an undeclared field can bypass
+  that field's range-type check.
 - Schema validation of stored metadata remains strict about the declared
   concrete field type, even though filter schema checks accept compatible
   numeric representations.

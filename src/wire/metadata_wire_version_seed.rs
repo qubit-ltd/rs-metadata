@@ -10,6 +10,7 @@
 use qubit_budget::json::JsonDecodeLimits;
 use qubit_budget::json::JsonDecodeSession;
 use qubit_budget::json::JsonResource;
+use qubit_json::decode::DiagnosticPolicy;
 use qubit_json::decode::JsonDecodeError;
 use qubit_json::decode::JsonDecoder;
 use qubit_json::value::SafeJsonValue;
@@ -55,44 +56,47 @@ pub(crate) fn admit_metadata_wire_json(
 /// rejects duplicate keys, and charges the shared resource budget.
 pub(crate) struct MetadataWireVersionSeed;
 
-/// Decodes a seed from an already-admitted unique-key tree, replaying the
-/// original input only when Serde rejects the tree so callers retain the
-/// shared decoder's structured diagnostics and source information.
+/// Decodes a seed from an already-admitted unique-key tree exactly once.
 ///
 /// # Type Parameters
 ///
 /// * `S` - Seed used to deserialize the admitted JSON value.
-/// * `F` - Factory that creates a fresh seed for each decoding attempt.
+/// * `F` - Factory that creates the seed for this decoding attempt.
 /// * `T` - Value produced by the seed.
 ///
 /// # Parameters
 ///
 /// * `value` - Already-admitted JSON value with unique object keys.
-/// * `input` - Original UTF-8 JSON bytes used for fallback decoding.
-/// * `limits` - Resource limits shared with the admission pass.
-/// * `seed` - Factory for the seed to deserialize the value.
+/// * `seed` - Factory that creates the seed to deserialize the value.
 ///
 /// # Returns
 ///
-/// The decoded value from the admitted tree, or the shared decoder fallback.
-///
-/// # Errors
-///
-/// Returns the shared decoder's structured error if fallback decoding fails.
-pub(crate) fn decode_from_unique_tree_or_replay<S, F, T>(
-    value: &Value,
-    input: &[u8],
-    limits: JsonDecodeLimits,
-    seed: F,
-) -> Result<T, JsonDecodeError<JsonResource>>
+/// The decoded value from the admitted tree, or the original Serde error.
+pub(crate) fn decode_from_unique_tree<S, F, T>(value: &Value, seed: F) -> Result<T, serde_json::Error>
 where
-    F: Fn() -> S,
+    F: FnOnce() -> S,
     S: for<'de> DeserializeSeed<'de, Value = T>,
 {
-    if let Ok(decoded) = seed().deserialize(value) {
-        return Ok(decoded);
-    }
-    JsonDecoder::new(JsonDecodeSession::from_limits(limits)).decode_unique_seed_utf8(seed(), input)
+    seed().deserialize(value)
+}
+
+/// Wraps an error produced by deserializing an admitted tree with the shared
+/// JSON diagnostic model and default redacted policy.
+///
+/// # Parameters
+///
+/// * `source` - Serde error produced by a seed on the admitted tree.
+/// * `raw_input_bytes` - Length of the original JSON input in bytes.
+///
+/// # Returns
+///
+/// A shared deserialization error retaining the original byte count and
+/// backend coordinates without parsing the input again.
+pub(crate) fn admitted_tree_decode_error(
+    source: serde_json::Error,
+    raw_input_bytes: usize,
+) -> JsonDecodeError<JsonResource> {
+    JsonDecodeError::from_deserialization_error(source, raw_input_bytes, DiagnosticPolicy::Redacted)
 }
 
 impl<'de> DeserializeSeed<'de> for MetadataWireVersionSeed {
@@ -124,7 +128,7 @@ mod tests {
     use serde::Serialize;
 
     use super::MetadataWireVersionSeed;
-    use super::decode_from_unique_tree_or_replay;
+    use super::decode_from_unique_tree;
     use crate::MetadataWireDecodeError;
     use crate::wire::MetadataWireV1Seed;
     use crate::wire::StrictStringMapValueSeed;
@@ -148,16 +152,16 @@ mod tests {
         let document = decoder
             .decode_value_utf8(input)
             .map_err(MetadataWireDecodeError::from)?;
-        let version = decode_from_unique_tree_or_replay(document.as_value(), input, limits, || MetadataWireVersionSeed)
-            .map_err(MetadataWireDecodeError::from)?;
+        let version = decode_from_unique_tree(document.as_value(), || MetadataWireVersionSeed)
+            .map_err(|error| MetadataWireDecodeError::from(super::admitted_tree_decode_error(error, input.len())))?;
         if version != crate::wire::METADATA_WIRE_VERSION_V1 {
             return Err(MetadataWireDecodeError::UnsupportedVersion {
                 expected: crate::wire::METADATA_WIRE_VERSION_V1,
                 actual: version,
             });
         }
-        decode_from_unique_tree_or_replay(document.as_value(), input, limits, metadata_seed)
-            .map_err(MetadataWireDecodeError::from)
+        decode_from_unique_tree(document.as_value(), metadata_seed)
+            .map_err(|error| MetadataWireDecodeError::from(super::admitted_tree_decode_error(error, input.len())))
     }
 
     fn reencode(
@@ -174,6 +178,38 @@ mod tests {
             values: &wire.values.0,
         })
         .expect("V1 wire should re-encode")
+    }
+
+    #[test]
+    fn test_v1_seed_is_created_once_after_admission_even_when_it_fails() {
+        let prefix = r#"{"version":1,"values":{},"ignored":""#;
+        let suffix = r#""}"#;
+        let input = format!("{prefix}{}{suffix}", "x".repeat(200_000 - prefix.len() - suffix.len()));
+        assert_eq!(input.len(), 200_000, "the probe should use a 200 kB admitted document");
+        let document = JsonDecoder::new(JsonDecodeSession::from_limits(crate::default_json_decode_limits()))
+            .decode_value_utf8(input.as_bytes())
+            .expect("valid JSON should be admitted");
+        let version_seed_count = std::cell::Cell::new(0);
+        let version = decode_from_unique_tree(document.as_value(), || {
+            version_seed_count.set(version_seed_count.get() + 1);
+            MetadataWireVersionSeed
+        })
+        .expect("version seed should read the cached tree");
+        assert_eq!(version, 1);
+        assert_eq!(
+            version_seed_count.get(),
+            1,
+            "version seed should consume the cached tree once"
+        );
+
+        let v1_seed_count = std::cell::Cell::new(0);
+        let result = decode_from_unique_tree(document.as_value(), || {
+            v1_seed_count.set(v1_seed_count.get() + 1);
+            metadata_seed()
+        });
+
+        assert!(result.is_err(), "unknown V1 envelope field should fail deserialization");
+        assert_eq!(v1_seed_count.get(), 1, "V1 seed should consume the cached tree once");
     }
 
     #[test]

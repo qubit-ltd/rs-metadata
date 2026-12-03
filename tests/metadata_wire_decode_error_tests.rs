@@ -247,6 +247,63 @@ fn test_schema_unknown_version_precedes_v1_body_interpretation() {
 }
 
 #[test]
+fn test_wire_seed_errors_keep_decode_category_bytes_and_default_redaction() {
+    let metadata = br#"{"version":1,"values":"not-a-map"}"#;
+    let mut cases: Vec<(&[u8], Result<(), MetadataWireDecodeError>)> =
+        vec![(metadata, Metadata::decode_json_slice(metadata).map(|_| ()))];
+    #[cfg(feature = "schema")]
+    {
+        let schema = br#"{"version":1,"fields":"not-a-map","unknown_metadata_field_policy":"reject","unknown_filter_field_policy":"reject"}"#;
+        cases.push((schema, MetadataSchema::decode_json_slice(schema).map(|_| ())));
+    }
+    #[cfg(feature = "filter")]
+    {
+        let filter =
+            br#"{"version":1,"expression":"not-an-expression","options":{"numeric_comparison_policy":"exact"}}"#;
+        cases.push((filter, MetadataFilter::decode_json_slice(filter).map(|_| ())));
+    }
+
+    for (input, result) in cases {
+        let error = result.expect_err("malformed V1 seed should fail");
+        let MetadataWireDecodeError::Decode(shared) = error else {
+            panic!("V1 seed failure should use shared Decode: {error:?}");
+        };
+        assert_eq!(shared.kind(), JsonDecodeErrorKind::Deserialize);
+        assert_eq!(shared.raw_input_bytes(), input.len());
+        assert_eq!(shared.line(), None, "Value deserialization errors have no source line");
+        assert_eq!(
+            shared.column(),
+            None,
+            "Value deserialization errors have no source column"
+        );
+        assert_eq!(shared.diagnostic_policy(), DiagnosticPolicy::Redacted);
+        assert!(
+            shared.source().is_none(),
+            "default diagnostics redact input-derived sources"
+        );
+    }
+}
+
+#[test]
+fn test_wire_version_field_type_errors_keep_shared_decode_category() {
+    let input = br#"{"version":"1","values":{}}"#;
+    assert!(matches!(
+        Metadata::decode_json_slice(input),
+        Err(MetadataWireDecodeError::Decode(error)) if error.kind() == JsonDecodeErrorKind::Deserialize
+    ));
+    #[cfg(feature = "schema")]
+    assert!(matches!(
+        MetadataSchema::decode_json_slice(input),
+        Err(MetadataWireDecodeError::Decode(error)) if error.kind() == JsonDecodeErrorKind::Deserialize
+    ));
+    #[cfg(feature = "filter")]
+    assert!(matches!(
+        MetadataFilter::decode_json_slice(input),
+        Err(MetadataWireDecodeError::Decode(error)) if error.kind() == JsonDecodeErrorKind::Deserialize
+    ));
+}
+
+#[test]
 fn test_shared_deserialize_error_preserves_diagnostic_policy() {
     for policy in [DiagnosticPolicy::Redacted, DiagnosticPolicy::Detailed] {
         let mut decoder =

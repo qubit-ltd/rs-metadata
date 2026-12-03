@@ -55,7 +55,7 @@ def fenced_block(document: str, marker: str, language: str) -> str:
 def execute(package_root: pathlib.Path, cargo_args: list[str], run=subprocess.run) -> None:
     """Generate and run every independent consumer under a temporary directory."""
     sibling_overrides = []
-    for crate in ("rs-datatype", "rs-value"):
+    for crate in ("rs-datatype", "rs-value", "rs-json"):
         sibling = package_root.parent / crate
         if (sibling / "Cargo.toml").is_file():
             dependency = crate.removeprefix("rs-")
