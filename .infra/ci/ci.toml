@@ -3,7 +3,7 @@ tasks = ["style", "clippy", "coverage-cfg-clippy", "verify", "strict-doc", "read
 [local]
 fuzz_mode = "smoke"
 fuzz_seconds_per_target = 10
-fuzz_max_len = 4096
+fuzz_max_len = 8192
 coverage_cfg_clippy = false
 verify_package = false
 audit_cached_fallback = true
