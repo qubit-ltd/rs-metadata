@@ -61,9 +61,9 @@ qubit-value = { "version" = "^0.14", "path" = "../rs-value", "default-features" 
 [dev-dependencies]
 criterion = { version = "^0.8", default-features = false }
 serde_json = "^1.0"
-time = { version = "^0.3", default-features = false, features = ["std", "serde", "formatting", "parsing", "macros"] }
+time = { version = "^0.3.41", default-features = false, features = ["std", "serde", "formatting", "parsing", "macros"] }
 num-bigint = "^0.4"
-bigdecimal = "^0.4"
+bigdecimal = "^0.4.9"
 url = "^2.5"
 
 [[bench]]
