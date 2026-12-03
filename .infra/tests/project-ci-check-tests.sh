@@ -10,6 +10,11 @@ cat > "$tmp_dir/bin/cargo" <<'SH'
 set -euo pipefail
 count=$(($(wc -l < "$FAKE_CARGO_LOG") + 1))
 printf '%s\n' "$*" >> "$FAKE_CARGO_LOG"
+case "${FAKE_CARGO_FAIL_MATCH:-}" in
+    clippy) [[ "$*" == clippy\ * ]] && exit 23 ;;
+    filter) [[ "$*" == *'--features filter --bench metadata_benchmarks'* ]] && exit 23 ;;
+    schema) [[ "$*" == *'--features schema --bench metadata_benchmarks'* ]] && exit 23 ;;
+esac
 if [[ "${FAKE_CARGO_FAIL_AT:-}" == "$count" ]]; then
     exit 23
 fi
@@ -22,14 +27,14 @@ run_hook() {
     : > "$log"
     PATH="$tmp_dir/bin:$PATH" \
         CARGO_TARGET_DIR="${CARGO_TARGET_DIR:?CARGO_TARGET_DIR must be set}" \
-        FAKE_CARGO_LOG="$log" "$@" \
-        "$project_root/.infra/project-ci-check.local.sh"
+        FAKE_CARGO_LOG="$log" PROJECT_CI_CHECK_TESTING=1 "$@" \
+        "$project_root/.infra/bin/project-ci-check.sh"
 }
 
 success_log="$tmp_dir/success.log"
 run_hook "$success_log" env
-[[ $(wc -l < "$success_log") -eq 20 ]] || {
-    echo "expected 18 source consumers and 2 benchmark checks" >&2
+[[ $(wc -l < "$success_log") -eq 21 ]] || {
+    echo "expected 18 source consumers, JSON-only Clippy, and 2 benchmark checks" >&2
     exit 1
 }
 [[ $(grep -c -- 'patch.crates-io.qubit-metadata.path=' "$success_log") -eq 18 ]] || {
@@ -38,20 +43,45 @@ run_hook "$success_log" env
 }
 grep -F -- '--no-default-features --features filter --bench metadata_benchmarks' "$success_log" >/dev/null
 grep -F -- '--no-default-features --features schema --bench metadata_benchmarks' "$success_log" >/dev/null
+[[ $(sed -n '19p' "$success_log") == 'clippy --locked --no-default-features --features json --all-targets -- -D warnings' ]] || {
+    echo "JSON-only Clippy did not follow the 18 checkout consumers" >&2
+    exit 1
+}
+[[ $(sed -n '20p' "$success_log") == 'check --locked --no-default-features --features filter --bench metadata_benchmarks' ]] || {
+    echo "filter benchmark was not the second non-consumer Cargo step" >&2
+    exit 1
+}
+[[ $(sed -n '21p' "$success_log") == 'check --locked --no-default-features --features schema --bench metadata_benchmarks' ]] || {
+    echo "schema benchmark was not the third non-consumer Cargo step" >&2
+    exit 1
+}
 if grep -F -- 'package' "$success_log" >/dev/null; then
     echo "project hook invoked package verification" >&2
     exit 1
 fi
 
-failure_log="$tmp_dir/failure.log"
-if run_hook "$failure_log" env FAKE_CARGO_FAIL_AT=19; then
-    echo "project hook did not propagate a Cargo failure" >&2
-    exit 1
-fi
-[[ $(wc -l < "$failure_log") -eq 19 ]] || {
-    echo "project hook continued after Cargo failure" >&2
-    exit 1
-}
+for scenario in clippy filter schema; do
+    failure_log="$tmp_dir/$scenario-failure.log"
+    : > "$failure_log"
+    if PATH="$tmp_dir/bin:$PATH" \
+        CARGO_TARGET_DIR="${CARGO_TARGET_DIR:?CARGO_TARGET_DIR must be set}" \
+        FAKE_CARGO_LOG="$failure_log" \
+        FAKE_CARGO_FAIL_MATCH="$scenario" \
+        PROJECT_CI_CHECK_TESTING=1 \
+        "$project_root/.infra/bin/project-ci-check.sh"; then
+        echo "project hook did not propagate $scenario failure" >&2
+        exit 1
+    fi
+    case "$scenario" in
+        clippy) expected_count=19 ;;
+        filter) expected_count=20 ;;
+        schema) expected_count=21 ;;
+    esac
+    [[ $(wc -l < "$failure_log") -eq "$expected_count" ]] || {
+        echo "project hook continued after $scenario failure" >&2
+        exit 1
+    }
+done
 
 if grep -Eq 'config\.toml|glob\(' "$project_root/.infra/project-ci-check.local.sh"; then
     echo "project hook must not create a checkout Cargo config or discover archives by glob" >&2
