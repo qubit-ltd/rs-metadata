@@ -198,6 +198,44 @@ fn test_production_filter_profile_accepts_named_boundary_fixtures_and_corpus() {
     }
 }
 
+#[test]
+fn test_complete_production_seed_fits_source_fuzz_caps() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let local_config = root.join(".infra/ci/ci.toml");
+    let workflow = root.join(".github/workflows/ci.yml");
+    let corpus = root.join("fuzz/corpus/decode_metadata_filter/production-nodes.json");
+
+    // Packaged fixtures may omit repository configuration and corpus sources.
+    if !(local_config.is_file() && workflow.is_file() && corpus.is_file()) {
+        return;
+    }
+
+    let local_config = std::fs::read_to_string(local_config).expect("local CI config should read");
+    let local_cap = local_config
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("fuzz_max_len = "))
+        .and_then(|value| value.parse::<usize>().ok())
+        .expect("local fuzz_max_len should be configured as an integer");
+    let workflow = std::fs::read_to_string(workflow).expect("CI workflow should read");
+    let workflow_cap = workflow
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("fuzz-max-len: "))
+        .and_then(|value| value.parse::<usize>().ok())
+        .expect("shared workflow fuzz-max-len should be configured as an integer");
+    let seed_len = std::fs::metadata(corpus)
+        .expect("production corpus seed should stat")
+        .len() as usize;
+
+    assert!(
+        seed_len <= local_cap,
+        "{seed_len}-byte seed exceeds local cap {local_cap}"
+    );
+    assert!(
+        seed_len <= workflow_cap,
+        "{seed_len}-byte seed exceeds workflow cap {workflow_cap}"
+    );
+}
+
 #[cfg(feature = "filter")]
 #[test]
 fn test_filter_hard_boundaries_report_structured_limit_errors() {
