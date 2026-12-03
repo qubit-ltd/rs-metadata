@@ -779,7 +779,7 @@ boundary:
 
 ```rust
 use std::fs::File;
-use std::io::Write;
+use std::io::{BufWriter, Write};
 use std::path::Path;
 
 use qubit_budget::json::JsonEncodeLimits;
@@ -790,9 +790,9 @@ fn encode_metadata_file(
     limits: JsonEncodeLimits,
     path: impl AsRef<Path>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let mut file = File::create(path)?;
-    metadata.to_json_writer_with_limits(&mut file, limits)?;
-    file.flush()?;
+    let mut writer = BufWriter::new(File::create(path)?);
+    metadata.to_json_writer_with_limits(&mut writer, limits)?;
+    writer.flush()?;
     Ok(())
 }
 ```
