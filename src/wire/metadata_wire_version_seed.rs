@@ -81,12 +81,13 @@ where
 }
 
 /// Wraps an error produced by deserializing an admitted tree with the shared
-/// JSON diagnostic model and default redacted policy.
+/// JSON diagnostic model and selected diagnostic policy.
 ///
 /// # Parameters
 ///
 /// * `source` - Serde error produced by a seed on the admitted tree.
 /// * `raw_input_bytes` - Length of the original JSON input in bytes.
+/// * `diagnostic_policy` - Whether to retain the original Serde error source.
 ///
 /// # Returns
 ///
@@ -95,8 +96,9 @@ where
 pub(crate) fn admitted_tree_decode_error(
     source: serde_json::Error,
     raw_input_bytes: usize,
+    diagnostic_policy: DiagnosticPolicy,
 ) -> JsonDecodeError<JsonResource> {
-    JsonDecodeError::from_deserialization_error(source, raw_input_bytes, DiagnosticPolicy::Redacted)
+    JsonDecodeError::from_deserialization_error(source, raw_input_bytes, diagnostic_policy)
 }
 
 impl<'de> DeserializeSeed<'de> for MetadataWireVersionSeed {
@@ -123,6 +125,7 @@ impl<'de> DeserializeSeed<'de> for MetadataWireVersionSeed {
 #[cfg(test)]
 mod tests {
     use qubit_budget::json::JsonDecodeSession;
+    use qubit_json::decode::DiagnosticPolicy;
     use qubit_json::decode::JsonDecoder;
     use qubit_value::ValueWirePayloadV1Seed;
     use serde::Serialize;
@@ -132,6 +135,36 @@ mod tests {
     use crate::MetadataWireDecodeError;
     use crate::wire::MetadataWireV1Seed;
     use crate::wire::StrictStringMapValueSeed;
+
+    #[test]
+    fn test_admitted_tree_decode_error_preserves_policy_and_shared_error_chain() {
+        use std::error::Error;
+
+        use qubit_json::decode::JsonDecodeErrorSource;
+
+        let source = || {
+            serde_json::from_value::<u8>(serde_json::Value::String("private detail".to_owned()))
+                .expect_err("a string cannot deserialize as an unsigned integer")
+        };
+        let redacted = super::admitted_tree_decode_error(source(), 42, DiagnosticPolicy::Redacted);
+        assert_eq!(redacted.diagnostic_policy(), DiagnosticPolicy::Redacted);
+        assert!(matches!(
+            redacted.into_source(),
+            JsonDecodeErrorSource::Deserialize { source: None, .. }
+        ));
+
+        let detailed = super::admitted_tree_decode_error(source(), 42, DiagnosticPolicy::Detailed);
+        assert_eq!(detailed.diagnostic_policy(), DiagnosticPolicy::Detailed);
+        assert!(matches!(
+            detailed.clone().into_source(),
+            JsonDecodeErrorSource::Deserialize { source: Some(_), .. }
+        ));
+
+        let outer = MetadataWireDecodeError::from(detailed);
+        let shared = Error::source(&outer).expect("outer metadata error should retain the shared error");
+        let serde = Error::source(shared).expect("detailed shared error should retain the Serde error");
+        assert!(serde.downcast_ref::<serde_json::Error>().is_some());
+    }
 
     fn metadata_seed() -> MetadataWireV1Seed<StrictStringMapValueSeed<ValueWirePayloadV1Seed>> {
         MetadataWireV1Seed::new(StrictStringMapValueSeed::new(
@@ -152,16 +185,26 @@ mod tests {
         let document = decoder
             .decode_value_utf8(input)
             .map_err(MetadataWireDecodeError::from)?;
-        let version = decode_from_unique_tree(document.as_value(), || MetadataWireVersionSeed)
-            .map_err(|error| MetadataWireDecodeError::from(super::admitted_tree_decode_error(error, input.len())))?;
+        let version = decode_from_unique_tree(document.as_value(), || MetadataWireVersionSeed).map_err(|error| {
+            MetadataWireDecodeError::from(super::admitted_tree_decode_error(
+                error,
+                input.len(),
+                DiagnosticPolicy::Redacted,
+            ))
+        })?;
         if version != crate::wire::METADATA_WIRE_VERSION_V1 {
             return Err(MetadataWireDecodeError::UnsupportedVersion {
                 expected: crate::wire::METADATA_WIRE_VERSION_V1,
                 actual: version,
             });
         }
-        decode_from_unique_tree(document.as_value(), metadata_seed)
-            .map_err(|error| MetadataWireDecodeError::from(super::admitted_tree_decode_error(error, input.len())))
+        decode_from_unique_tree(document.as_value(), metadata_seed).map_err(|error| {
+            MetadataWireDecodeError::from(super::admitted_tree_decode_error(
+                error,
+                input.len(),
+                DiagnosticPolicy::Redacted,
+            ))
+        })
     }
 
     fn reencode(

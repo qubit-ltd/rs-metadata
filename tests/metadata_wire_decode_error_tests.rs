@@ -249,19 +249,31 @@ fn test_schema_unknown_version_precedes_v1_body_interpretation() {
 #[test]
 fn test_wire_seed_errors_keep_decode_category_bytes_and_default_redaction() {
     let metadata = br#"{"version":1,"values":"not-a-map"}"#;
-    let mut cases: Vec<(&[u8], Result<(), MetadataWireDecodeError>)> =
+    let cases: Vec<(&[u8], Result<(), MetadataWireDecodeError>)> =
         vec![(metadata, Metadata::decode_json_slice(metadata).map(|_| ()))];
     #[cfg(feature = "schema")]
-    {
-        let schema = br#"{"version":1,"fields":"not-a-map","unknown_metadata_field_policy":"reject","unknown_filter_field_policy":"reject"}"#;
-        cases.push((schema, MetadataSchema::decode_json_slice(schema).map(|_| ())));
-    }
+    let cases = {
+        let schema: &[u8] = br#"{"version":1,"fields":"not-a-map","unknown_metadata_field_policy":"reject","unknown_filter_field_policy":"reject"}"#;
+        cases
+            .into_iter()
+            .chain(std::iter::once((
+                schema,
+                MetadataSchema::decode_json_slice(schema).map(|_| ()),
+            )))
+            .collect::<Vec<_>>()
+    };
     #[cfg(feature = "filter")]
-    {
-        let filter =
+    let cases = {
+        let filter: &[u8] =
             br#"{"version":1,"expression":"not-an-expression","options":{"numeric_comparison_policy":"exact"}}"#;
-        cases.push((filter, MetadataFilter::decode_json_slice(filter).map(|_| ())));
-    }
+        cases
+            .into_iter()
+            .chain(std::iter::once((
+                filter,
+                MetadataFilter::decode_json_slice(filter).map(|_| ()),
+            )))
+            .collect::<Vec<_>>()
+    };
 
     for (input, result) in cases {
         let error = result.expect_err("malformed V1 seed should fail");

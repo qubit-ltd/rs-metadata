@@ -308,8 +308,13 @@ impl MetadataFilter {
             .map_err(crate::MetadataWireDecodeError::InvalidLimits)?;
         let document =
             admit_metadata_wire_json(input, limits.json_decode()).map_err(crate::MetadataWireDecodeError::from)?;
-        let version = decode_from_unique_tree(document.as_value(), || MetadataWireVersionSeed)
-            .map_err(|error| crate::MetadataWireDecodeError::from(admitted_tree_decode_error(error, input.len())))?;
+        let version = decode_from_unique_tree(document.as_value(), || MetadataWireVersionSeed).map_err(|error| {
+            crate::MetadataWireDecodeError::from(admitted_tree_decode_error(
+                error,
+                input.len(),
+                qubit_json::decode::DiagnosticPolicy::Redacted,
+            ))
+        })?;
         if version != METADATA_FILTER_WIRE_VERSION_V1 {
             return Err(crate::MetadataWireDecodeError::UnsupportedVersion {
                 expected: METADATA_FILTER_WIRE_VERSION_V1,
@@ -322,7 +327,13 @@ impl MetadataFilter {
         })
         .map_err(|error| {
             error_slot.borrow_mut().take().map_or_else(
-                || crate::MetadataWireDecodeError::from(admitted_tree_decode_error(error, input.len())),
+                || {
+                    crate::MetadataWireDecodeError::from(admitted_tree_decode_error(
+                        error,
+                        input.len(),
+                        qubit_json::decode::DiagnosticPolicy::Redacted,
+                    ))
+                },
                 crate::MetadataWireDecodeError::Filter,
             )
         })?;
