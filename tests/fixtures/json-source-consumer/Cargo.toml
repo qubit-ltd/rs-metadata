@@ -6,7 +6,7 @@ publish = false
 
 [dependencies]
 qubit-metadata = { version = "^0.8", path = "../../..", features = ["json"] }
-qubit-json = "^0.12"
+qubit-json = "^0.13"
 qubit-budget = { version = "^0.10", features = ["json"] }
 
 [patch.crates-io]

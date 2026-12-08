@@ -56,7 +56,7 @@ grep -F -- '--no-default-features --features schema --bench metadata_benchmarks'
     echo "schema benchmark was not the third non-consumer Cargo step" >&2
     exit 1
 }
-[[ $(sed -n '22p' "$success_log") == run\ --locked\ --manifest-path\ *'/.infra/tests/json-source-consumer/Cargo.toml' ]] || {
+[[ $(sed -n '22p' "$success_log") == run\ --locked\ --manifest-path\ *'/tests/fixtures/json-source-consumer/Cargo.toml' ]] || {
     echo "JSON source identity fixture was not the final Cargo step" >&2
     exit 1
 }
