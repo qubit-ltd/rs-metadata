@@ -929,9 +929,11 @@ Serde serialization returns the serializer's error type (`S::Error`), such as
 cannot directly match `MetadataWireEncodeError::Domain` on that result. The
 bounded `to_json_vec*` and `to_json_writer*` helpers instead return
 `MetadataWireEncodeError`: ordinary JSON serialization failures use `Json`, and
-wire-limit failures use `Domain(MetadataError::WireLimitExceeded { .. })`. They
-check the wire contract and JSON value budgets first, then compare the complete
-buffered JSON output length with the output-byte budget. Call
+wire-limit failures use `Domain(MetadataError::WireLimitExceeded { .. })`. The
+wire contract and JSON value budgets are checked first. Before each append, the
+buffered encoder checks the prospective total length against the output budget.
+It accounts for the complete encoded length after encoding succeeds. A budget
+failure reports the measurement at the failing check. Call
 `validate_wire_contract()` before generic serialization when structured
 `MetadataError` details are needed. These hard wire bounds are shared with the
 default strict decoders; keep them in producer-side validation when generating
