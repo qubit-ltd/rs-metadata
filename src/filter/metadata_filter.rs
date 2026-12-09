@@ -261,12 +261,11 @@ impl MetadataFilter {
     /// limits. Tightening `FilterLimits` does not stop that materialization, so
     /// configure both generic JSON budgets and domain limits. A legal unknown
     /// version is classified after shared syntax, duplicate-key, and budget
-    /// validation but before the V1 body is interpreted. If initial tree
-    /// materialization fails, the decoder rechecks the input in an independent
-    /// session with the same limits; a syntax or budget error from that
-    /// recheck takes precedence, otherwise the original materialization error
-    /// is retained when rechecking succeeds. Any failed recheck returns its
-    /// own error. This admission recheck runs only for materialization errors.
+    /// validation but before the V1 body is interpreted.
+    /// If initial tree materialization fails, the decoder rechecks the input
+    /// in an independent session with the same limits. A failed recheck returns
+    /// its own error; a successful recheck preserves the initial materialization
+    /// error. This admission recheck runs only for materialization errors.
     #[cfg(feature = "json")]
     #[inline]
     pub fn decode_json_slice(input: &[u8]) -> Result<Self, crate::MetadataWireDecodeError> {
@@ -280,12 +279,11 @@ impl MetadataFilter {
     /// `receiver_filter_limits` does not stop that materialization, so
     /// configure both generic JSON budgets and domain limits. A legal unknown
     /// version is classified after shared syntax, duplicate-key, and budget
-    /// validation but before the V1 body is interpreted. If initial tree
-    /// materialization fails, the decoder rechecks the input in an independent
-    /// session with the same limits; a syntax or budget error from that
-    /// recheck takes precedence, otherwise the original materialization error
-    /// is retained when rechecking succeeds. Any failed recheck returns its
-    /// own error. This admission recheck runs only for materialization errors.
+    /// validation but before the V1 body is interpreted.
+    /// If initial tree materialization fails, the decoder rechecks the input
+    /// in an independent session with the same limits. A failed recheck returns
+    /// its own error; a successful recheck preserves the initial materialization
+    /// error. This admission recheck runs only for materialization errors.
     ///
     /// # Parameters
     ///
