@@ -9,10 +9,13 @@
 
 #![cfg(feature = "json")]
 
+use std::error::Error;
+
 use qubit_budget::BudgetError;
 use qubit_budget::ResourceLimit;
 use qubit_budget::json::JsonDecodeLimits;
 use qubit_budget::json::JsonResource;
+use qubit_json::decode::JsonSyntaxError;
 #[cfg(feature = "filter")]
 use qubit_metadata::FilterLimits;
 use qubit_metadata::Metadata;
@@ -112,9 +115,6 @@ fn test_syntax_and_depth_errors_are_reported_without_materialization_failure() {
 
 #[test]
 fn test_materialization_recheck_preserves_later_syntax_coordinates_and_source() {
-    use std::error::Error;
-    use qubit_json::decode::JsonSyntaxError;
-
     let duplicate_then_syntax = br#"{"version":1,"version":1,"tail": }"#;
     let syntax_only = br#"{"version":1,"tail": }"#;
     for (name, decode) in entries() {
@@ -140,8 +140,6 @@ fn test_materialization_recheck_preserves_later_syntax_coordinates_and_source() 
 
 #[test]
 fn test_materialization_recheck_preserves_later_cumulative_payload_budget() {
-    use std::error::Error;
-
     let padding = std::iter::repeat_n(format!("\"{}\"", "x".repeat(220_000)), 5)
         .collect::<Vec<_>>();
     let duplicate_then_payload = format!(
