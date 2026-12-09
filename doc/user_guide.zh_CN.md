@@ -718,8 +718,8 @@ fn encode_metadata_file(
 修改 `json_decode` 不会改变输出 profile。启用 `schema` feature 后，`MetadataSchema`
 也提供同一组 `to_json_vec*` 和 `to_json_writer*` 方法。 Metadata 和 schema 的有界编码遇到 V1 wire 限额时都会返回 `Domain(MetadataError::WireLimitExceeded { kind, value, maximum })`，并优先于 JSON 输出预算检查。原先针对 schema 限额匹配 `Json` 的调用方应改为匹配 `Domain` 并读取这些字段。通用 Serde 序列化返回 `S::Error`；有界 JSON 序列化失败归为 `Json`。
 
-缓冲编码器在单次 `OutputBytes` 预算请求中检查完整输出长度。若调用方只需校验 metadata，
-后续不会使用编码字节，可调用 `Metadata::validate_json_with_limits`；它对 serializer 发出的字节
+缓冲编码器会在每次追加前，将预期的总输出长度与 `OutputBytes` 预算比较；编码成功后才按完整长度入账。
+失败字段报告失败检查时的测量值。若调用方只需校验 metadata，后续不会使用编码字节，可调用 `Metadata::validate_json_with_limits`；它对 serializer 发出的字节
 增量执行输出预算检查，但不保留这些字节。此 API 需要启用 `json` feature，并显式传入
 `JsonEncodeLimits`；输出限制按紧凑编码后的字节数计算。只有增量校验成功完成，才表示完整编码长度已
 入账。校验失败时，`remaining` 和 `requested` 描述当前增量测量，不代表完整 JSON 文档长度。
@@ -815,9 +815,9 @@ serializer 的错误类型（`S::Error`），例如 `serde_json::Error`；领域
 转换，因此调用方不能直接在该返回值上匹配 `MetadataWireEncodeError::Domain`。有界的
 `to_json_vec*` 和 `to_json_writer*` helper 则返回 `MetadataWireEncodeError`，并将 wire 限额错误
 保留为 `Domain(MetadataError::WireLimitExceeded { .. })`。普通 JSON 序列化失败归为
-`Json`。编码会先检查 wire 契约和 JSON value 预算，再将完整缓冲 JSON 输出的长度与输出字节预算
-比较。缓冲编码会在每次追加前检查追加后的预期长度，并仅在编码成功后按完整长度入账；失败字段只反映失败检查时
-测得的状态。若需要结构化的 `MetadataError` 详情，可在通用序列化前调用
+`Json`。编码会先检查 wire 契约和 JSON value 预算。缓冲编码会在每次追加前，将预期的总输出长度与输出
+字节预算比较，并仅在编码成功后按完整长度入账；失败字段报告失败检查时的测量值。若需要结构化的
+`MetadataError` 详情，可在通用序列化前调用
 `validate_wire_contract()`。这些硬性 wire 限制与默认严格解码器共享；生成交换数据时应在生产端
 保持在限制以内。针对特定边界时，接收方控制的 JSON 限制可以进一步降低资源上限。
 

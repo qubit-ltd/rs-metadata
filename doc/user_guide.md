@@ -807,11 +807,11 @@ transaction boundaries, retries, and compensation for partial output.
 output profile. `MetadataSchema` has the same `to_json_vec*` and
 `to_json_writer*` family when the `schema` feature is enabled. Both metadata and schema bounded encoders return `Domain(MetadataError::WireLimitExceeded { kind, value, maximum })` for V1 wire-limit violations, before checking JSON output budgets. Callers that previously matched `Json` for schema limits should match `Domain` and inspect those fields. Generic Serde serialization returns `S::Error`; bounded JSON serialization failures use `Json`.
 
-The buffered encoder checks the prospective appended length against the
-`OutputBytes` budget before each append and accounts for the complete length
-only after encoding succeeds. Failure fields report the measured state at the
-failing check. When a caller only needs to validate metadata and will not use
-the encoded bytes, `Metadata::validate_json_with_limits` applies that budget
+Before each append, the buffered encoder checks the prospective total
+output length against the `OutputBytes` budget. It accounts for the complete
+length only after encoding succeeds; failure fields report the measurement at
+the check that failed. When a caller only needs to validate metadata and will
+not use the encoded bytes, `Metadata::validate_json_with_limits` applies that budget
 incrementally to bytes emitted by the serializer without retaining them. This
 API is available with the `json` feature and requires explicit
 `JsonEncodeLimits`; output limits count compact encoded bytes. Only successful
@@ -820,7 +820,7 @@ A failed check can report `remaining` and `requested` values for the current
 incremental measurement, which do not represent the length of a complete JSON
 document. Wire-contract and JSON value preflight still precede output
 accounting. The writer API buffers and validates the complete output before its
-first external write, so budget or serialization failure leaves the writer
+first external write, so a budget or serialization failure leaves the writer
 untouched. A destination I/O failure during the subsequent write can still
 leave a prefix.
 

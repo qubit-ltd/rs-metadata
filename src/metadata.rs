@@ -362,7 +362,7 @@ impl Metadata {
     /// JSON value budgets are checked before output accounting. Incremental
     /// output accounting can report different `BudgetError::Insufficient`
     /// `remaining` and `requested` values than buffered encoding, which checks
-    /// the complete output length in one budget request. On incremental
+    /// the prospective total output length before each append. On incremental
     /// failure, those values do not represent the length of a complete JSON
     /// document. Buffered encoding checks the prospective appended length
     /// before each append and accounts for the complete length only after
