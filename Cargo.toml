@@ -25,6 +25,13 @@ include = [
     "/benches/**",
 ]
 
+[workspace]
+exclude = ["fuzz"]
+
+[workspace.metadata.rs-infra.path-dependencies."../rs-value"]
+git = "https://github.com/qubit-ltd/rs-value.git"
+branch = "dev-starfish"
+
 [lib]
 name = "qubit_metadata"
 
