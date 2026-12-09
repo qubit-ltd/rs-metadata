@@ -32,6 +32,7 @@ use serde::Serializer;
 use serde::de;
 use serde::de::DeserializeSeed;
 use serde::ser::Error as SerError;
+use stacker::maybe_grow;
 
 use super::metadata_filter_builder::MetadataFilterBuilder;
 #[cfg(feature = "json")]
@@ -355,8 +356,10 @@ impl MetadataFilter {
                 crate::MetadataWireDecodeError::Filter,
             )
         })?;
-        wire.into_filter(receiver_filter_limits)
-            .map_err(crate::MetadataWireDecodeError::Filter)
+        maybe_grow(512 * 1024, 4 * 1024 * 1024, || {
+            wire.into_filter(receiver_filter_limits)
+        })
+        .map_err(crate::MetadataWireDecodeError::Filter)
     }
 
     /// Encodes this filter with the default JSON budget profile.
