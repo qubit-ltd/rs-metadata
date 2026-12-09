@@ -150,7 +150,8 @@ pub fn check_with_limits(
     }
 }
 
-/// Runs the fuzz oracle with only the payload allowance needed for the canonical output.
+/// Runs the fuzz oracle with only the payload allowance needed for the
+/// canonical output.
 #[allow(dead_code)] // Re-exported by fuzz support for metadata and filter targets.
 pub fn check_with_payload_limit(
     canonical: &[u8],
