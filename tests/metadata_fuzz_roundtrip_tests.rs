@@ -13,7 +13,6 @@ mod support;
 use qubit_budget::ResourceLimit;
 use qubit_budget::json::JsonEncodeLimits;
 use qubit_budget::json::JsonResource;
-#[cfg(feature = "filter")]
 use qubit_metadata::DEFAULT_MAX_JSON_BYTES;
 #[cfg(feature = "filter")]
 use qubit_metadata::FilterExpression;
