@@ -927,12 +927,13 @@ cannot directly match `MetadataWireEncodeError::Domain` on that result. The
 bounded `to_json_vec*` and `to_json_writer*` helpers instead return
 `MetadataWireEncodeError`: ordinary JSON serialization failures use `Json`, and
 wire-limit failures use `Domain(MetadataError::WireLimitExceeded { .. })`. They
-check the wire contract and JSON value budgets before incremental output-budget
-accounting. Call `validate_wire_contract()` before generic
-serialization when structured `MetadataError` details are needed. These hard
-wire bounds are shared with the default strict decoders; keep them in
-producer-side validation when generating interchange data. Receiver-controlled
-JSON limits may be lowered for a particular boundary.
+check the wire contract and JSON value budgets first, then compare the complete
+buffered JSON output length with the output-byte budget. Call
+`validate_wire_contract()` before generic serialization when structured
+`MetadataError` details are needed. These hard wire bounds are shared with the
+default strict decoders; keep them in producer-side validation when generating
+interchange data. Receiver-controlled JSON limits may be lowered for a
+particular boundary.
 
 ## Errors and diagnostics
 
