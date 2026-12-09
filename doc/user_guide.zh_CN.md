@@ -815,7 +815,8 @@ serializer 的错误类型（`S::Error`），例如 `serde_json::Error`；领域
 转换，因此调用方不能直接在该返回值上匹配 `MetadataWireEncodeError::Domain`。有界的
 `to_json_vec*` 和 `to_json_writer*` helper 则返回 `MetadataWireEncodeError`，并将 wire 限额错误
 保留为 `Domain(MetadataError::WireLimitExceeded { .. })`。普通 JSON 序列化失败归为
-`Json`。编码会先检查 wire 契约和 JSON value 预算，再进行增量输出预算记账。若需要结构化的 `MetadataError` 详情，可在通用序列化前调用
+`Json`。编码会先检查 wire 契约和 JSON value 预算，再将完整缓冲 JSON 输出的长度与输出字节预算
+比较。若需要结构化的 `MetadataError` 详情，可在通用序列化前调用
 `validate_wire_contract()`。这些硬性 wire 限制与默认严格解码器共享；生成交换数据时应在生产端
 保持在限制以内。针对特定边界时，接收方控制的 JSON 限制可以进一步降低资源上限。
 
