@@ -169,8 +169,9 @@ impl Metadata {
     /// or V1 domain limits are interpreted.
     /// If initial tree materialization fails, the decoder rechecks the input
     /// in an independent session with the same limits. A failed recheck returns
-    /// its own error; a successful recheck preserves the initial materialization
-    /// error. This admission recheck runs only for materialization errors.
+    /// its own error; a successful recheck preserves the initial
+    /// materialization error. This admission recheck runs only for
+    /// materialization errors.
     ///
     /// # Parameters
     ///
@@ -215,8 +216,9 @@ impl Metadata {
     /// syntax, duplicate-key, and budget checks.
     /// If initial tree materialization fails, the decoder rechecks the input
     /// in an independent session with the same limits. A failed recheck returns
-    /// its own error; a successful recheck preserves the initial materialization
-    /// error. This admission recheck runs only for materialization errors.
+    /// its own error; a successful recheck preserves the initial
+    /// materialization error. This admission recheck runs only for
+    /// materialization errors.
     ///
     /// # Parameters
     ///
