@@ -10,6 +10,7 @@
 #![cfg(feature = "json")]
 
 use std::error::Error;
+use std::process::{Command, Output};
 
 use qubit_budget::BudgetError;
 use qubit_budget::ResourceLimit;
@@ -29,6 +30,54 @@ use qubit_metadata::MetadataLimits;
 #[cfg(feature = "schema")]
 use qubit_metadata::MetadataSchema;
 use qubit_metadata::MetadataWireDecodeError;
+
+fn completion_marker(test: &str, parameters: &str) -> String {
+    format!("RS_METADATA_CHILD_COMPLETE:{test}:{parameters}")
+}
+
+fn validate_child_output(output: &Output, expected_markers: &[String]) -> Result<(), String> {
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if !output.status.success() {
+        return Err(format!(
+            "child exited {:?}; stdout: {stdout}; stderr: {stderr}",
+            output.status.code()
+        ));
+    }
+    for marker in expected_markers {
+        if !stdout.lines().any(|line| line == marker) {
+            return Err(format!(
+                "child exited successfully without completion marker {marker:?}; stdout: {stdout}; stderr: {stderr}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn run_small_stack_child(
+    test: &str,
+    environment: &[(&str, String)],
+    expected_markers: &[String],
+) -> Result<(), String> {
+    let mut command = Command::new(std::env::current_exe().expect("test binary path should exist"));
+    command
+        .arg("--exact")
+        .arg(test)
+        .arg("--nocapture")
+        .env("RUST_MIN_STACK", "262144");
+    for (name, value) in environment {
+        command.env(name, value);
+    }
+    let output = command
+        .output()
+        .map_err(|error| format!("bounded-stack child process should start: {error}"))?;
+    validate_child_output(&output, expected_markers)
+}
+
+fn assert_small_stack_child(test: &str, environment: &[(&str, String)], markers: &[String]) {
+    run_small_stack_child(test, environment, markers)
+        .unwrap_or_else(|error| panic!("{test}: {error}"));
+}
 
 type DecodeEntry = (
     &'static str,
@@ -288,12 +337,13 @@ fn test_nested_json_values_obey_depth_budget_on_a_small_subprocess_stack() {
                         Err(MetadataWireDecodeError::Budget(BudgetError::LimitExceeded {
                             resource: JsonResource::Depth,
                             ..
-                        })) if rejected_depth.is_none() => rejected_depth = Some(depth),
+                        })) => {
+                            if rejected_depth.is_none() {
+                                rejected_depth = Some(depth);
+                            }
+                        }
                         Ok(()) => panic!("{entry}: depth {depth} accepted after rejection"),
                         Err(error) => panic!("{entry}: unexpected depth {depth} result: {error:?}"),
-                    }
-                    if rejected_depth.is_some() {
-                        break;
                     }
                 }
                 let accepted_depth = accepted_depth.expect("near-limit depth should be accepted");
@@ -305,32 +355,30 @@ fn test_nested_json_values_obey_depth_budget_on_a_small_subprocess_stack() {
                 println!(
                     "{entry}: max_depth={max_depth}, accepted_nested_depth={accepted_depth}, rejected_nested_depth={rejected_depth}, input_budget=16384, stack=262144"
                 );
+                println!(
+                    "{}",
+                    completion_marker(
+                        "test_nested_json_values_obey_depth_budget_on_a_small_subprocess_stack",
+                        &format!("entry={entry};max_depth={max_depth}")
+                    )
+                );
             }
         }
         return;
     }
 
-    let output = std::process::Command::new(std::env::current_exe().expect("test binary path should exist"))
-        .arg("--exact")
-        .arg("test_nested_json_values_obey_depth_budget_on_a_small_subprocess_stack")
-        .arg("--nocapture")
-        .env(CHILD, "1")
-        .env("RUST_MIN_STACK", "262144")
-        .output()
-        .expect("bounded-stack child process should start");
-    assert!(
-        output.status.success(),
-        "bounded-stack child exited {:?}; stdout: {}; stderr: {}",
-        output.status.code(),
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    eprintln!(
-        "bounded-stack child exit={:?}; stdout={}; stderr={}",
-        output.status.code(),
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let test = "test_nested_json_values_obey_depth_budget_on_a_small_subprocess_stack";
+    let markers = [128, 256]
+        .into_iter()
+        .flat_map(|max_depth| {
+            ["metadata", "filter operand"]
+                .into_iter()
+                .map(move |entry| {
+                    completion_marker(test, &format!("entry={entry};max_depth={max_depth}"))
+                })
+        })
+        .collect::<Vec<_>>();
+    assert_small_stack_child(test, &[(CHILD, "1".to_owned())], &markers);
 }
 
 #[cfg(feature = "filter")]
@@ -365,31 +413,28 @@ fn test_filter_conversion_error_drops_nested_operands_on_small_stack() {
             .expect_err("single-child AND must fail during wire conversion");
         assert!(
             matches!(
-                error,
+                &error,
                 MetadataWireDecodeError::Filter(MetadataError::InvalidFilterExpression { .. })
             ),
             "expected structured filter conversion failure, got {error:?}"
         );
-        println!("filter conversion rejected one-child AND with a depth-{depth} operand");
+        drop(error);
+        println!(
+            "{}",
+            completion_marker(
+                "test_filter_conversion_error_drops_nested_operands_on_small_stack",
+                &format!("depth={depth}")
+            )
+        );
         return;
     }
 
     for depth in [249, 3000] {
-        let output = std::process::Command::new(std::env::current_exe().expect("test binary path should exist"))
-            .arg("--exact")
-            .arg("test_filter_conversion_error_drops_nested_operands_on_small_stack")
-            .arg("--nocapture")
-            .env(CHILD, "1")
-            .env(DEPTH, depth.to_string())
-            .env("RUST_MIN_STACK", "262144")
-            .output()
-            .expect("bounded-stack child process should start");
-        assert!(
-            output.status.success(),
-            "depth-{depth} child exited {:?}; stdout: {}; stderr: {}",
-            output.status.code(),
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
+        let test = "test_filter_conversion_error_drops_nested_operands_on_small_stack";
+        assert_small_stack_child(
+            test,
+            &[(CHILD, "1".to_owned()), (DEPTH, depth.to_string())],
+            &[completion_marker(test, &format!("depth={depth}"))],
         );
     }
 }
@@ -441,28 +486,31 @@ fn test_metadata_mutation_removals_drop_nested_values_on_small_stack() {
             }
             other => panic!("unexpected mutation operation: {other}"),
         }
-        println!("metadata {operation} completed for a depth-{depth} value");
+        drop(metadata);
+        println!(
+            "{}",
+            completion_marker(
+                "test_metadata_mutation_removals_drop_nested_values_on_small_stack",
+                &format!("depth={depth};operation={operation}")
+            )
+        );
         return;
     }
 
     for depth in [251, 3000] {
         for operation in ["clear", "retain", "merge", "set"] {
-            let output = std::process::Command::new(std::env::current_exe().expect("test binary path should exist"))
-                .arg("--exact")
-                .arg("test_metadata_mutation_removals_drop_nested_values_on_small_stack")
-                .arg("--nocapture")
-                .env(CHILD, "1")
-                .env(OPERATION, operation)
-                .env(DEPTH, depth.to_string())
-                .env("RUST_MIN_STACK", "262144")
-                .output()
-                .expect("bounded-stack child process should start");
-            assert!(
-                output.status.success(),
-                "depth-{depth} {operation} child exited {:?}; stdout: {}; stderr: {}",
-                output.status.code(),
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
+            let test = "test_metadata_mutation_removals_drop_nested_values_on_small_stack";
+            assert_small_stack_child(
+                test,
+                &[
+                    (CHILD, "1".to_owned()),
+                    (OPERATION, operation.to_owned()),
+                    (DEPTH, depth.to_string()),
+                ],
+                &[completion_marker(
+                    test,
+                    &format!("depth={depth};operation={operation}"),
+                )],
             );
         }
     }
@@ -497,23 +545,22 @@ fn test_metadata_set_checked_drops_replaced_nested_values_on_small_stack() {
             .set_checked(&schema, "x", 7_i32)
             .expect("replacement should satisfy schema");
         assert_eq!(metadata.get::<i32>("x").expect("replacement should be stored"), 7);
+        drop(metadata);
+        println!(
+            "{}",
+            completion_marker(
+                "test_metadata_set_checked_drops_replaced_nested_values_on_small_stack",
+                "depth=3000"
+            )
+        );
         return;
     }
 
-    let output = std::process::Command::new(std::env::current_exe().expect("test binary path should exist"))
-        .arg("--exact")
-        .arg("test_metadata_set_checked_drops_replaced_nested_values_on_small_stack")
-        .arg("--nocapture")
-        .env(CHILD, "1")
-        .env("RUST_MIN_STACK", "262144")
-        .output()
-        .expect("bounded-stack child process should start");
-    assert!(
-        output.status.success(),
-        "set_checked child exited {:?}; stdout: {}; stderr: {}",
-        output.status.code(),
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
+    let test = "test_metadata_set_checked_drops_replaced_nested_values_on_small_stack";
+    assert_small_stack_child(
+        test,
+        &[(CHILD, "1".to_owned())],
+        &[completion_marker(test, "depth=3000")],
     );
 }
 
@@ -541,22 +588,32 @@ fn test_metadata_from_iterator_duplicate_drops_nested_values_on_small_stack() {
         let entries = vec![("x".to_owned(), deep_value), ("x".to_owned(), 7_i32.into())];
         let collected: Metadata = entries.into_iter().collect();
         assert_eq!(collected.get::<i32>("x").expect("last duplicate should win"), 7);
+        drop(collected);
+        println!(
+            "{}",
+            completion_marker(
+                "test_metadata_from_iterator_duplicate_drops_nested_values_on_small_stack",
+                "depth=3000"
+            )
+        );
         return;
     }
 
-    let output = std::process::Command::new(std::env::current_exe().expect("test binary path should exist"))
-        .arg("--exact")
-        .arg("test_metadata_from_iterator_duplicate_drops_nested_values_on_small_stack")
-        .arg("--nocapture")
-        .env(CHILD, "1")
-        .env("RUST_MIN_STACK", "262144")
-        .output()
-        .expect("bounded-stack child process should start");
+    let test = "test_metadata_from_iterator_duplicate_drops_nested_values_on_small_stack";
+    assert_small_stack_child(
+        test,
+        &[(CHILD, "1".to_owned())],
+        &[completion_marker(test, "depth=3000")],
+    );
+}
+
+#[test]
+fn test_successful_libtest_exit_without_selected_child_marker_is_rejected() {
+    let test = "test_name_that_does_not_exist_for_small_stack_child";
+    let result = run_small_stack_child(test, &[], &[completion_marker(test, "case=expected")]);
+    let error = result.expect_err("successful empty libtest selection must fail marker validation");
     assert!(
-        output.status.success(),
-        "FromIterator child exited {:?}; stdout: {}; stderr: {}",
-        output.status.code(),
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
+        error.contains("without completion marker"),
+        "unexpected result: {error}"
     );
 }
