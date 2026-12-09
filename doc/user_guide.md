@@ -808,21 +808,20 @@ transaction boundaries, retries, and compensation for partial output.
 output profile. `MetadataSchema` has the same `to_json_vec*` and
 `to_json_writer*` family when the `schema` feature is enabled. Both metadata and schema bounded encoders return `Domain(MetadataError::WireLimitExceeded { kind, value, maximum })` for V1 wire-limit violations, before checking JSON output budgets. Callers that previously matched `Json` for schema limits should match `Domain` and inspect those fields. Generic Serde serialization returns `S::Error`; bounded JSON serialization failures use `Json`.
 
-The encoder checks value representability and budgets while producing the
-compact JSON buffer. When a caller only needs to validate metadata and will not
-use the encoded bytes, `Metadata::validate_json_with_limits` performs the same
-wire, value, serialization, and output-budget checks without retaining that
-buffer. This API is available with the `json` feature and requires the same
-explicit `JsonEncodeLimits`; output limits count compact encoded bytes. Buffer
-capacity is checked as serialization appends bytes, and successful validation
-accounts for the complete encoded length. Because validation accounts for
-output incrementally while Vec encoding checks the full buffer length at once,
-a failed incremental check may report different `remaining` and `requested`
-values; its diagnostic does not necessarily measure a complete document's
-length. Wire-contract and JSON value preflight still precede output accounting.
-The writer API buffers and validates the complete output before its first write,
-so budget or serialization failure leaves the external writer untouched. A
-destination I/O failure during the subsequent write can still leave a prefix.
+The buffered encoder checks the complete output length in one `OutputBytes`
+budget request. When a caller only needs to validate metadata and will not use
+the encoded bytes, `Metadata::validate_json_with_limits` applies that budget
+incrementally to bytes emitted by the serializer without retaining them. This
+API is available with the `json` feature and requires explicit
+`JsonEncodeLimits`; output limits count compact encoded bytes. Only successful
+completion of incremental validation accounts for the complete encoded length.
+A failed check can report `remaining` and `requested` values for the current
+incremental measurement, which do not represent the length of a complete JSON
+document. Wire-contract and JSON value preflight still precede output
+accounting. The writer API buffers and validates the complete output before its
+first external write, so budget or serialization failure leaves the writer
+untouched. A destination I/O failure during the subsequent write can still
+leave a prefix.
 
 A one-byte budget gives a predictable rejection:
 
@@ -1056,14 +1055,18 @@ Keep the local repositories as siblings:
 
 ```text
 rust-common/
+├── app/
+│   └── Cargo.toml
 ├── rs-json/
 ├── rs-metadata/
 └── rs-value/
 ```
 
-For a core-only consumer that directly uses `qubit_value::Value`, use this
-consumer-root `Cargo.toml` configuration. Disabling metadata defaults keeps
-this setup independent of the optional JSON checkout.
+Put both consumer-root configurations below in `rust-common/app/Cargo.toml`.
+Run the Cargo and `git -C ../rs-*` commands below from `rust-common/app`, so
+those relative paths resolve to the sibling checkouts. For a core-only consumer
+that directly uses `qubit_value::Value`, use this configuration. Disabling
+metadata defaults keeps this setup independent of the optional JSON checkout.
 
 ```toml
 [dependencies]

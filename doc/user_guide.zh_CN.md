@@ -718,12 +718,11 @@ fn encode_metadata_file(
 修改 `json_decode` 不会改变输出 profile。启用 `schema` feature 后，`MetadataSchema`
 也提供同一组 `to_json_vec*` 和 `to_json_writer*` 方法。 Metadata 和 schema 的有界编码遇到 V1 wire 限额时都会返回 `Domain(MetadataError::WireLimitExceeded { kind, value, maximum })`，并优先于 JSON 输出预算检查。原先针对 schema 限额匹配 `Json` 的调用方应改为匹配 `Domain` 并读取这些字段。通用 Serde 序列化返回 `S::Error`；有界 JSON 序列化失败归为 `Json`。
 
-编码器在生成紧凑 JSON 缓冲区时检查值是否可表示以及预算是否足够。若调用方只需校验
-metadata，后续不会使用编码字节，可调用 `Metadata::validate_json_with_limits`；它执行相同的
-wire、值、序列化和输出预算检查，但不保留该缓冲区。此 API 需要启用 `json` feature，并显式传入
-相同的 `JsonEncodeLimits`；输出限制按紧凑编码后的字节数计算。序列化追加字节时会检查缓冲容量；
-成功校验表示完整编码长度已入账。校验 API 增量记账输出预算，而 Vec 编码一次检查完整缓冲区长度，
-因此增量校验失败时的 `remaining` 和 `requested` 可能不同，诊断值不一定表示完整文档长度。
+缓冲编码器在单次 `OutputBytes` 预算请求中检查完整输出长度。若调用方只需校验 metadata，
+后续不会使用编码字节，可调用 `Metadata::validate_json_with_limits`；它对 serializer 发出的字节
+增量执行输出预算检查，但不保留这些字节。此 API 需要启用 `json` feature，并显式传入
+`JsonEncodeLimits`；输出限制按紧凑编码后的字节数计算。只有增量校验成功完成，才表示完整编码长度已
+入账。校验失败时，`remaining` 和 `requested` 描述当前增量测量，不代表完整 JSON 文档长度。
 wire 契约和 JSON value preflight 仍先于输出记账。writer API 会先缓冲并校验完整输出，再进行首次
 外部写入，因此预算或序列化失败不会写入外部 writer；随后的目标 I/O 失败仍可能留下部分字节。
 
@@ -914,13 +913,17 @@ Filter 兼容性检查和已存 metadata 校验的目的不同。前者为构造
 
 ```text
 rust-common/
+├── app/
+│   └── Cargo.toml
 ├── rs-json/
 ├── rs-metadata/
 └── rs-value/
 ```
 
-仅使用核心 API、并直接使用 `qubit_value::Value` 的消费方，可在消费根
-`Cargo.toml` 中这样配置。禁用 metadata 默认 feature 后，此配置不依赖可选 JSON checkout。
+下面两种消费根配置都放在 `rust-common/app/Cargo.toml`。请从
+`rust-common/app` 运行后续 Cargo 与 `git -C ../rs-*` 命令，使相对路径指向同级 checkout。
+仅使用核心 API、并直接使用 `qubit_value::Value` 的消费方使用第一种配置。禁用 metadata 默认
+feature 后，此配置不依赖可选 JSON checkout。
 
 ```toml
 [dependencies]
