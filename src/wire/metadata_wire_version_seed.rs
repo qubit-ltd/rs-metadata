@@ -17,6 +17,7 @@ use qubit_json::value::SafeJsonValue;
 use serde::de::DeserializeSeed;
 use serde::de::Deserializer;
 use serde_json::Value;
+use stacker::maybe_grow;
 
 use super::metadata_wire_version_visitor::MetadataWireVersionVisitor;
 
@@ -77,7 +78,7 @@ where
     F: FnOnce() -> S,
     S: for<'de> DeserializeSeed<'de, Value = T>,
 {
-    stacker::maybe_grow(512 * 1024, 4 * 1024 * 1024, || seed().deserialize(value))
+    maybe_grow(512 * 1024, 4 * 1024 * 1024, || seed().deserialize(value))
 }
 
 /// Wraps an error produced by deserializing an admitted tree with the shared

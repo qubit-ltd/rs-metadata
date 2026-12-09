@@ -15,10 +15,14 @@ use qubit_budget::BudgetError;
 use qubit_budget::ResourceLimit;
 use qubit_budget::json::JsonDecodeLimits;
 use qubit_budget::json::JsonResource;
+#[cfg(feature = "schema")]
+use qubit_datatype::DataType;
 use qubit_json::decode::JsonSyntaxError;
 #[cfg(feature = "filter")]
 use qubit_metadata::FilterLimits;
 use qubit_metadata::Metadata;
+#[cfg(feature = "filter")]
+use qubit_metadata::MetadataError;
 #[cfg(feature = "filter")]
 use qubit_metadata::MetadataFilter;
 use qubit_metadata::MetadataLimits;
@@ -323,6 +327,287 @@ fn test_nested_json_values_obey_depth_budget_on_a_small_subprocess_stack() {
     );
     eprintln!(
         "bounded-stack child exit={:?}; stdout={}; stderr={}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[cfg(feature = "filter")]
+#[test]
+fn test_filter_conversion_error_drops_nested_operands_on_small_stack() {
+    const CHILD: &str = "RS_METADATA_FILTER_CONVERSION_STACK_CHILD";
+    const DEPTH: &str = "RS_METADATA_FILTER_CONVERSION_STACK_DEPTH";
+    if std::env::var_os(CHILD).is_some() {
+        let depth = std::env::var(DEPTH)
+            .expect("child depth should be supplied")
+            .parse::<usize>()
+            .expect("child depth should be numeric");
+        let nested = format!("{}0{}", "[".repeat(depth), "]".repeat(depth));
+        let input = [
+            r#"{"version":1,"expression":{"kind":"and","children":[{"kind":"eq","key":"x","value":{"scalar":{"json":"#,
+            &nested,
+            r#"}}}]},"options":{"numeric_comparison_policy":"exact"}}"#,
+        ]
+        .concat();
+        assert!(
+            input.len() < 16 * 1024,
+            "filter fixture exceeded input budget"
+        );
+        let json_decode = MetadataLimits::default()
+            .json_decode()
+            .into_builder()
+            .max_depth(if depth > 256 { 3072 } else { 256 })
+            .input_bytes_limit(ResourceLimit::new(JsonResource::InputBytes, 16 * 1024))
+            .build();
+        let limits = MetadataLimits::builder()
+            .json_decode(json_decode)
+            .build()
+            .expect("bounded limits should be valid");
+        let error = MetadataFilter::decode_json_slice_with_limits(
+            input.as_bytes(),
+            limits,
+            FilterLimits::MAX,
+        )
+        .expect_err("single-child AND must fail during wire conversion");
+        assert!(
+            matches!(
+                error,
+                MetadataWireDecodeError::Filter(MetadataError::InvalidFilterExpression { .. })
+            ),
+            "expected structured filter conversion failure, got {error:?}"
+        );
+        println!("filter conversion rejected one-child AND with a depth-{depth} operand");
+        return;
+    }
+
+    for depth in [249, 3000] {
+        let output =
+            std::process::Command::new(std::env::current_exe().expect("test binary path should exist"))
+                .arg("--exact")
+                .arg("test_filter_conversion_error_drops_nested_operands_on_small_stack")
+                .arg("--nocapture")
+                .env(CHILD, "1")
+                .env(DEPTH, depth.to_string())
+                .env("RUST_MIN_STACK", "262144")
+                .output()
+                .expect("bounded-stack child process should start");
+        assert!(
+            output.status.success(),
+            "depth-{depth} child exited {:?}; stdout: {}; stderr: {}",
+            output.status.code(),
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[test]
+fn test_metadata_mutation_removals_drop_nested_values_on_small_stack() {
+    const CHILD: &str = "RS_METADATA_MUTATION_STACK_CHILD";
+    const OPERATION: &str = "RS_METADATA_MUTATION_STACK_OPERATION";
+    const DEPTH: &str = "RS_METADATA_MUTATION_STACK_DEPTH";
+    if std::env::var_os(CHILD).is_some() {
+        let operation = std::env::var(OPERATION).expect("child operation should be supplied");
+        let depth = std::env::var(DEPTH)
+            .expect("child depth should be supplied")
+            .parse::<usize>()
+            .expect("child depth should be numeric");
+        let nested = format!("{}0{}", "[".repeat(depth), "]".repeat(depth));
+        let input = [
+            r#"{"version":1,"values":{"x":{"scalar":{"json":"#,
+            &nested,
+            "}}}}",
+        ]
+        .concat();
+        assert!(
+            input.len() < 16 * 1024,
+            "metadata fixture exceeded input budget"
+        );
+        let json_decode = MetadataLimits::default()
+            .json_decode()
+            .into_builder()
+            .max_depth(if depth > 256 { 3072 } else { 256 })
+            .input_bytes_limit(ResourceLimit::new(JsonResource::InputBytes, 16 * 1024))
+            .build();
+        let limits = MetadataLimits::builder()
+            .json_decode(json_decode)
+            .build()
+            .expect("bounded limits should be valid");
+        let mut metadata = Metadata::decode_json_slice_with_limits(input.as_bytes(), limits)
+            .expect("deep metadata value should be admitted");
+        match operation.as_str() {
+            "clear" => {
+                metadata.clear();
+                assert!(metadata.is_empty());
+            }
+            "retain" => {
+                metadata.retain(|_, _| false);
+                assert!(metadata.is_empty());
+            }
+            "merge" => {
+                let mut incoming = Metadata::new();
+                incoming.set("x", 7_i32);
+                metadata.merge(incoming);
+                assert_eq!(
+                    metadata.get::<i32>("x").expect("incoming value should win"),
+                    7
+                );
+            }
+            "set" => {
+                metadata.set("x", 7_i32);
+                assert_eq!(
+                    metadata.get::<i32>("x").expect("replacement should be stored"),
+                    7
+                );
+            }
+            other => panic!("unexpected mutation operation: {other}"),
+        }
+        println!("metadata {operation} completed for a depth-{depth} value");
+        return;
+    }
+
+    for depth in [251, 3000] {
+        for operation in ["clear", "retain", "merge", "set"] {
+            let output = std::process::Command::new(
+                std::env::current_exe().expect("test binary path should exist"),
+            )
+            .arg("--exact")
+            .arg("test_metadata_mutation_removals_drop_nested_values_on_small_stack")
+            .arg("--nocapture")
+            .env(CHILD, "1")
+            .env(OPERATION, operation)
+            .env(DEPTH, depth.to_string())
+            .env("RUST_MIN_STACK", "262144")
+            .output()
+            .expect("bounded-stack child process should start");
+            assert!(
+                output.status.success(),
+                "depth-{depth} {operation} child exited {:?}; stdout: {}; stderr: {}",
+                output.status.code(),
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    }
+}
+
+#[cfg(feature = "schema")]
+#[test]
+fn test_metadata_set_checked_drops_replaced_nested_values_on_small_stack() {
+    const CHILD: &str = "RS_METADATA_SET_CHECKED_STACK_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let depth = 3000;
+        let nested = format!("{}0{}", "[".repeat(depth), "]".repeat(depth));
+        let input = [
+            r#"{"version":1,"values":{"x":{"scalar":{"json":"#,
+            &nested,
+            "}}}}",
+        ]
+        .concat();
+        assert!(
+            input.len() < 16 * 1024,
+            "metadata fixture exceeded input budget"
+        );
+        let json_decode = MetadataLimits::default()
+            .json_decode()
+            .into_builder()
+            .max_depth(3072)
+            .input_bytes_limit(ResourceLimit::new(JsonResource::InputBytes, 16 * 1024))
+            .build();
+        let limits = MetadataLimits::builder()
+            .json_decode(json_decode)
+            .build()
+            .expect("bounded limits should be valid");
+        let mut metadata = Metadata::decode_json_slice_with_limits(input.as_bytes(), limits)
+            .expect("deep metadata value should be admitted");
+        let schema = MetadataSchema::builder()
+            .optional("x", DataType::Int32)
+            .build()
+            .expect("schema should be valid");
+        metadata
+            .set_checked(&schema, "x", 7_i32)
+            .expect("replacement should satisfy schema");
+        assert_eq!(
+            metadata.get::<i32>("x").expect("replacement should be stored"),
+            7
+        );
+        return;
+    }
+
+    let output =
+        std::process::Command::new(std::env::current_exe().expect("test binary path should exist"))
+            .arg("--exact")
+            .arg("test_metadata_set_checked_drops_replaced_nested_values_on_small_stack")
+            .arg("--nocapture")
+            .env(CHILD, "1")
+            .env("RUST_MIN_STACK", "262144")
+            .output()
+            .expect("bounded-stack child process should start");
+    assert!(
+        output.status.success(),
+        "set_checked child exited {:?}; stdout: {}; stderr: {}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn test_metadata_from_iterator_duplicate_drops_nested_values_on_small_stack() {
+    const CHILD: &str = "RS_METADATA_FROM_ITERATOR_STACK_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let depth = 3000;
+        let nested = format!("{}0{}", "[".repeat(depth), "]".repeat(depth));
+        let input = [
+            r#"{"version":1,"values":{"x":{"scalar":{"json":"#,
+            &nested,
+            "}}}}",
+        ]
+        .concat();
+        assert!(
+            input.len() < 16 * 1024,
+            "metadata fixture exceeded input budget"
+        );
+        let json_decode = MetadataLimits::default()
+            .json_decode()
+            .into_builder()
+            .max_depth(3072)
+            .input_bytes_limit(ResourceLimit::new(JsonResource::InputBytes, 16 * 1024))
+            .build();
+        let limits = MetadataLimits::builder()
+            .json_decode(json_decode)
+            .build()
+            .expect("bounded limits should be valid");
+        let mut metadata = Metadata::decode_json_slice_with_limits(input.as_bytes(), limits)
+            .expect("deep metadata value should be admitted");
+        let deep_value = metadata
+            .remove("x")
+            .expect("deep value should be present");
+        let entries = vec![
+            ("x".to_owned(), deep_value),
+            ("x".to_owned(), 7_i32.into()),
+        ];
+        let collected: Metadata = entries.into_iter().collect();
+        assert_eq!(
+            collected.get::<i32>("x").expect("last duplicate should win"),
+            7
+        );
+        return;
+    }
+
+    let output =
+        std::process::Command::new(std::env::current_exe().expect("test binary path should exist"))
+            .arg("--exact")
+            .arg("test_metadata_from_iterator_duplicate_drops_nested_values_on_small_stack")
+            .arg("--nocapture")
+            .env(CHILD, "1")
+            .env("RUST_MIN_STACK", "262144")
+            .output()
+            .expect("bounded-stack child process should start");
+    assert!(
+        output.status.success(),
+        "FromIterator child exited {:?}; stdout: {}; stderr: {}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)

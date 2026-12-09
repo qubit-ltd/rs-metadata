@@ -47,6 +47,7 @@ use serde::de::DeserializeSeed;
 #[cfg(feature = "json")]
 use serde::de::Error as DeError;
 use serde::ser::Error as SerError;
+use stacker::maybe_grow;
 
 use crate::MetadataError;
 use crate::MetadataResult;
@@ -111,7 +112,7 @@ impl Drop for Metadata {
     /// Drops stored values on a grown stack because embedded JSON values use
     /// recursive destruction in the underlying value representation.
     fn drop(&mut self) {
-        stacker::maybe_grow(512 * 1024, 4 * 1024 * 1024, || {
+        maybe_grow(512 * 1024, 4 * 1024 * 1024, || {
             drop(std::mem::take(&mut self.0));
         });
     }
@@ -867,7 +868,9 @@ impl Metadata {
     where
         T: Into<Value>,
     {
-        let _ = self.insert(key, value);
+        maybe_grow(512 * 1024, 4 * 1024 * 1024, || {
+            let _ = self.insert(key, value);
+        });
         self
     }
 
@@ -958,7 +961,10 @@ impl Metadata {
     where
         T: Into<Value>,
     {
-        let _ = self.insert_checked(schema, key, value)?;
+        maybe_grow(512 * 1024, 4 * 1024 * 1024, || {
+            let _ = self.insert_checked(schema, key, value)?;
+            Ok::<(), MetadataError>(())
+        })?;
         Ok(self)
     }
 
@@ -1012,7 +1018,7 @@ impl Metadata {
     /// Removes all entries.
     #[inline]
     pub fn clear(&mut self) {
-        self.0.clear();
+        maybe_grow(512 * 1024, 4 * 1024 * 1024, || self.0.clear());
     }
 
     /// Returns an iterator over `(&str, &Value)` pairs in key-sorted order.
@@ -1054,7 +1060,9 @@ impl Metadata {
     ///
     /// * `other` - Metadata entries to consume and merge.
     pub fn merge(&mut self, mut other: Metadata) {
-        self.0.append(&mut other.0);
+        maybe_grow(512 * 1024, 4 * 1024 * 1024, || {
+            self.0.append(&mut other.0);
+        });
     }
 
     /// Returns a new `Metadata` that contains entries from `self` and `other`.
@@ -1072,7 +1080,9 @@ impl Metadata {
     pub fn merged(&self, other: &Metadata) -> Metadata {
         let mut result = self.clone();
         let mut right = other.0.clone();
-        result.0.append(&mut right);
+        maybe_grow(512 * 1024, 4 * 1024 * 1024, || {
+            result.0.append(&mut right);
+        });
         result
     }
 
@@ -1091,7 +1101,9 @@ impl Metadata {
     where
         F: FnMut(&str, &Value) -> bool,
     {
-        self.0.retain(|key, value| predicate(key.as_str(), value));
+        maybe_grow(512 * 1024, 4 * 1024 * 1024, || {
+            self.0.retain(|key, value| predicate(key.as_str(), value));
+        });
     }
 
     /// Converts this metadata object into its underlying map.
@@ -1413,7 +1425,9 @@ impl FromIterator<(String, Value)> for Metadata {
     /// Metadata containing the collected entries.
     #[inline]
     fn from_iter<I: IntoIterator<Item = (String, Value)>>(iter: I) -> Self {
-        Self(iter.into_iter().collect())
+        maybe_grow(512 * 1024, 4 * 1024 * 1024, || {
+            Self(iter.into_iter().collect())
+        })
     }
 }
 
@@ -1474,6 +1488,6 @@ impl Extend<(String, Value)> for Metadata {
     /// * `iter` - Source of metadata key-value pairs to add.
     #[inline]
     fn extend<I: IntoIterator<Item = (String, Value)>>(&mut self, iter: I) {
-        self.0.extend(iter);
+        maybe_grow(512 * 1024, 4 * 1024 * 1024, || self.0.extend(iter));
     }
 }
