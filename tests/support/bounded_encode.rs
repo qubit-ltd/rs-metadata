@@ -75,6 +75,7 @@ fn same_error(left: &MetadataWireEncodeError, right: &MetadataWireEncodeError) {
     }
 }
 
+#[allow(dead_code)] // Shared regression helper retained for focused tests.
 pub fn check(
     canonical: &[u8],
     caps: impl IntoIterator<Item = usize>,
@@ -147,6 +148,22 @@ pub fn check_with_limits(
     ] {
         check_one(canonical, None, limits, &vec_encode, &mut writer_encode);
     }
+}
+
+/// Runs the fuzz oracle with only the payload allowance needed for the canonical output.
+#[allow(dead_code)] // Re-exported by fuzz support for metadata and filter targets.
+pub fn check_with_payload_limit(
+    canonical: &[u8],
+    caps: impl IntoIterator<Item = usize>,
+    payload_limit: usize,
+    vec_encode: impl Fn(JsonEncodeLimits) -> Result<Vec<u8>, MetadataWireEncodeError>,
+    writer_encode: impl FnMut(&mut ProbeWriter, JsonEncodeLimits) -> Result<(), MetadataWireEncodeError>,
+) {
+    let output_limits = default_json_encode_limits()
+        .into_builder()
+        .max_payload_bytes(payload_limit)
+        .build();
+    check_with_limits(canonical, caps, output_limits, vec_encode, writer_encode);
 }
 
 fn check_one(

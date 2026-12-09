@@ -11,7 +11,7 @@
 mod shared;
 
 pub use shared::caps;
-pub use shared::check;
+pub use shared::check_with_payload_limit;
 pub use shared::check_validation;
 
 const _: fn(&qubit_metadata::Metadata, usize, u8) = check_validation;

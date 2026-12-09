@@ -267,14 +267,10 @@ fn test_embedded_json_number_normalization_can_exceed_default_payload_budget() {
     let metadata = Metadata::decode_json_slice(input.as_bytes())
         .expect("short exponent-form embedded JSON should pass input and payload budgets");
     let encoded = serde_json::to_vec(&metadata).expect("accepted metadata should serialize canonically");
-    let output_limits = default_json_encode_limits()
-        .into_builder()
-        .max_payload_bytes(encoded.len())
-        .build();
-    bounded_encode::check_with_limits(
+    bounded_encode::check_with_payload_limit(
         &encoded,
         [encoded.len() - 1, encoded.len()],
-        output_limits,
+        encoded.len(),
         |limits| metadata.to_json_vec_with_limits(limits),
         |writer, limits| metadata.to_json_writer_with_limits(writer, limits),
     );
@@ -313,7 +309,13 @@ fn test_embedded_json_number_normalization_can_exceed_default_payload_budget() {
     let writer_error = metadata
         .to_json_writer_with_limits(&mut writer, default_json_encode_limits())
         .expect_err("writer should reject before emitting bytes");
-    assert!(matches!(writer_error, MetadataWireEncodeError::Budget(_)));
+    assert!(matches!(
+        writer_error,
+        MetadataWireEncodeError::Budget(qubit_budget::BudgetError::LimitExceeded {
+            resource: JsonResource::PayloadBytes,
+            ..
+        })
+    ));
     assert_eq!(writer.writes, 0);
     assert_eq!(writer.bytes, bounded_encode::PREFIX);
 
