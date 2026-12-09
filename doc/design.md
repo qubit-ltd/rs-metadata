@@ -42,14 +42,12 @@ output budgets.
 are sorted by key. `Value::Unset` is a present, typed declaration without a concrete value.
 `MetadataSchema` distinguishes required and optional fields and validates stored
 values against concrete `DataType` declarations. `MetadataFilter` evaluates a
-`FilterExpression` against metadata. Receiver-side limits are runtime policy: they constrain filter construction
-and decoding but are not serialized. `MetadataFilter` stores them as
-`Transient<FilterLimits>`, so receiver-side limits are excluded from both V1
-serialization and derived `PartialEq`. Equality implies the same filter value
-only when both filters decode successfully and their expressions and match
-options are equal. Receiver limits still govern admission and do not
-participate in equality; compare `limits()` separately when the receiving
-policy matters. The type does not promise `Hash`.
+`FilterExpression` against metadata. Derived `PartialEq` compares the
+`expression` and matching `options`; the acceptance `limits` and the source
+used to construct a filter do not participate. Comparing two decoded results
+presupposes that each result was successfully decoded. Acceptance limits still
+govern admission, but are not written to V1. Compare `limits()` separately when
+the receiving policy matters. The type does not promise `Hash`.
 
 The `get`, `get_ref`, `get_optional`, and `get_or` family reads strictly using
 the value layer's type contract. All return `MetadataResult`; optional reads
