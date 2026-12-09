@@ -110,8 +110,8 @@ therefore cannot prevent that materialization.
 If materialization fails, admission starts an independent decode session with
 the same limits and rechecks the original input using a version seed that
 ignores body values. This seed still enforces complete syntax, duplicate-key,
-and shared-budget validation. A recheck syntax or budget error takes
-precedence; if the recheck succeeds, admission preserves the initial
+and shared-budget validation. If the recheck fails, admission returns the
+recheck error. If the recheck succeeds, admission preserves the initial
 materialization error. This extra admission pass is limited to the
 materialization-error path. Initial errors that are not materialization errors
 are returned directly. After successful admission, the version seed and then
