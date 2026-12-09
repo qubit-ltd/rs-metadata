@@ -112,7 +112,7 @@ impl Drop for Metadata {
     /// Drops stored values on a grown stack because embedded JSON values use
     /// recursive destruction in the underlying value representation.
     fn drop(&mut self) {
-        stacker::maybe_grow(512 * 1024, 4 * 1024 * 1024, || {
+        maybe_grow(512 * 1024, 4 * 1024 * 1024, || {
             drop(std::mem::take(&mut self.0));
         });
     }
@@ -961,7 +961,10 @@ impl Metadata {
     where
         T: Into<Value>,
     {
-        let _ = self.insert_checked(schema, key, value)?;
+        maybe_grow(512 * 1024, 4 * 1024 * 1024, || {
+            let _ = self.insert_checked(schema, key, value)?;
+            Ok::<(), MetadataError>(())
+        })?;
         Ok(self)
     }
 
@@ -1422,7 +1425,9 @@ impl FromIterator<(String, Value)> for Metadata {
     /// Metadata containing the collected entries.
     #[inline]
     fn from_iter<I: IntoIterator<Item = (String, Value)>>(iter: I) -> Self {
-        Self(iter.into_iter().collect())
+        maybe_grow(512 * 1024, 4 * 1024 * 1024, || {
+            Self(iter.into_iter().collect())
+        })
     }
 }
 
