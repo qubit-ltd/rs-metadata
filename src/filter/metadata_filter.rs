@@ -97,10 +97,7 @@ impl Drop for MetadataFilter {
     /// recursive destruction in the underlying value representation.
     fn drop(&mut self) {
         stacker::maybe_grow(512 * 1024, 4 * 1024 * 1024, || {
-            drop(std::mem::replace(
-                &mut self.expression,
-                FilterExpression::match_none(),
-            ));
+            drop(std::mem::replace(&mut self.expression, FilterExpression::match_none()));
         });
     }
 }

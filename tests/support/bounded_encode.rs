@@ -81,13 +81,7 @@ pub fn check(
     vec_encode: impl Fn(JsonEncodeLimits) -> Result<Vec<u8>, MetadataWireEncodeError>,
     writer_encode: impl FnMut(&mut ProbeWriter, JsonEncodeLimits) -> Result<(), MetadataWireEncodeError>,
 ) {
-    check_with_limits(
-        canonical,
-        caps,
-        default_json_encode_limits(),
-        vec_encode,
-        writer_encode,
-    );
+    check_with_limits(canonical, caps, default_json_encode_limits(), vec_encode, writer_encode);
 }
 
 pub fn check_with_limits(

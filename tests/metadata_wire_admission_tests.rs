@@ -264,15 +264,11 @@ fn test_nested_json_values_obey_depth_budget_on_a_small_subprocess_stack() {
                 let mut rejected_depth = None;
                 for depth in 0..=max_depth + 8 {
                     let input = make_input(depth);
-                    assert!(
-                        input.len() < 16 * 1024,
-                        "{entry}: input budget fixture too large"
-                    );
+                    assert!(input.len() < 16 * 1024, "{entry}: input budget fixture too large");
                     let result = if entry == "metadata" {
-                        Metadata::decode_json_slice_with_limits(input.as_bytes(), bounded_limits())
-                            .map(|value| {
-                                drop(value);
-                            })
+                        Metadata::decode_json_slice_with_limits(input.as_bytes(), bounded_limits()).map(|value| {
+                            drop(value);
+                        })
                     } else {
                         MetadataFilter::decode_json_slice_with_limits(
                             input.as_bytes(),
@@ -310,15 +306,14 @@ fn test_nested_json_values_obey_depth_budget_on_a_small_subprocess_stack() {
         return;
     }
 
-    let output =
-        std::process::Command::new(std::env::current_exe().expect("test binary path should exist"))
-            .arg("--exact")
-            .arg("test_nested_json_values_obey_depth_budget_on_a_small_subprocess_stack")
-            .arg("--nocapture")
-            .env(CHILD, "1")
-            .env("RUST_MIN_STACK", "262144")
-            .output()
-            .expect("bounded-stack child process should start");
+    let output = std::process::Command::new(std::env::current_exe().expect("test binary path should exist"))
+        .arg("--exact")
+        .arg("test_nested_json_values_obey_depth_budget_on_a_small_subprocess_stack")
+        .arg("--nocapture")
+        .env(CHILD, "1")
+        .env("RUST_MIN_STACK", "262144")
+        .output()
+        .expect("bounded-stack child process should start");
     assert!(
         output.status.success(),
         "bounded-stack child exited {:?}; stdout: {}; stderr: {}",
