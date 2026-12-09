@@ -98,10 +98,7 @@ impl Drop for MetadataFilter {
     /// recursive destruction in the underlying value representation.
     fn drop(&mut self) {
         maybe_grow(512 * 1024, 4 * 1024 * 1024, || {
-            drop(std::mem::replace(
-                &mut self.expression,
-                FilterExpression::match_none(),
-            ));
+            drop(std::mem::replace(&mut self.expression, FilterExpression::match_none()));
         });
     }
 }
@@ -356,10 +353,8 @@ impl MetadataFilter {
                 crate::MetadataWireDecodeError::Filter,
             )
         })?;
-        maybe_grow(512 * 1024, 4 * 1024 * 1024, || {
-            wire.into_filter(receiver_filter_limits)
-        })
-        .map_err(crate::MetadataWireDecodeError::Filter)
+        maybe_grow(512 * 1024, 4 * 1024 * 1024, || wire.into_filter(receiver_filter_limits))
+            .map_err(crate::MetadataWireDecodeError::Filter)
     }
 
     /// Encodes this filter with the default JSON budget profile.

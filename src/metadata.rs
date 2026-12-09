@@ -1425,9 +1425,7 @@ impl FromIterator<(String, Value)> for Metadata {
     /// Metadata containing the collected entries.
     #[inline]
     fn from_iter<I: IntoIterator<Item = (String, Value)>>(iter: I) -> Self {
-        maybe_grow(512 * 1024, 4 * 1024 * 1024, || {
-            Self(iter.into_iter().collect())
-        })
+        maybe_grow(512 * 1024, 4 * 1024 * 1024, || Self(iter.into_iter().collect()))
     }
 }
 

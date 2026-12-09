@@ -350,10 +350,7 @@ fn test_filter_conversion_error_drops_nested_operands_on_small_stack() {
             r#"}}}]},"options":{"numeric_comparison_policy":"exact"}}"#,
         ]
         .concat();
-        assert!(
-            input.len() < 16 * 1024,
-            "filter fixture exceeded input budget"
-        );
+        assert!(input.len() < 16 * 1024, "filter fixture exceeded input budget");
         let json_decode = MetadataLimits::default()
             .json_decode()
             .into_builder()
@@ -364,12 +361,8 @@ fn test_filter_conversion_error_drops_nested_operands_on_small_stack() {
             .json_decode(json_decode)
             .build()
             .expect("bounded limits should be valid");
-        let error = MetadataFilter::decode_json_slice_with_limits(
-            input.as_bytes(),
-            limits,
-            FilterLimits::MAX,
-        )
-        .expect_err("single-child AND must fail during wire conversion");
+        let error = MetadataFilter::decode_json_slice_with_limits(input.as_bytes(), limits, FilterLimits::MAX)
+            .expect_err("single-child AND must fail during wire conversion");
         assert!(
             matches!(
                 error,
@@ -382,16 +375,15 @@ fn test_filter_conversion_error_drops_nested_operands_on_small_stack() {
     }
 
     for depth in [249, 3000] {
-        let output =
-            std::process::Command::new(std::env::current_exe().expect("test binary path should exist"))
-                .arg("--exact")
-                .arg("test_filter_conversion_error_drops_nested_operands_on_small_stack")
-                .arg("--nocapture")
-                .env(CHILD, "1")
-                .env(DEPTH, depth.to_string())
-                .env("RUST_MIN_STACK", "262144")
-                .output()
-                .expect("bounded-stack child process should start");
+        let output = std::process::Command::new(std::env::current_exe().expect("test binary path should exist"))
+            .arg("--exact")
+            .arg("test_filter_conversion_error_drops_nested_operands_on_small_stack")
+            .arg("--nocapture")
+            .env(CHILD, "1")
+            .env(DEPTH, depth.to_string())
+            .env("RUST_MIN_STACK", "262144")
+            .output()
+            .expect("bounded-stack child process should start");
         assert!(
             output.status.success(),
             "depth-{depth} child exited {:?}; stdout: {}; stderr: {}",
@@ -414,16 +406,8 @@ fn test_metadata_mutation_removals_drop_nested_values_on_small_stack() {
             .parse::<usize>()
             .expect("child depth should be numeric");
         let nested = format!("{}0{}", "[".repeat(depth), "]".repeat(depth));
-        let input = [
-            r#"{"version":1,"values":{"x":{"scalar":{"json":"#,
-            &nested,
-            "}}}}",
-        ]
-        .concat();
-        assert!(
-            input.len() < 16 * 1024,
-            "metadata fixture exceeded input budget"
-        );
+        let input = [r#"{"version":1,"values":{"x":{"scalar":{"json":"#, &nested, "}}}}"].concat();
+        assert!(input.len() < 16 * 1024, "metadata fixture exceeded input budget");
         let json_decode = MetadataLimits::default()
             .json_decode()
             .into_builder()
@@ -449,17 +433,11 @@ fn test_metadata_mutation_removals_drop_nested_values_on_small_stack() {
                 let mut incoming = Metadata::new();
                 incoming.set("x", 7_i32);
                 metadata.merge(incoming);
-                assert_eq!(
-                    metadata.get::<i32>("x").expect("incoming value should win"),
-                    7
-                );
+                assert_eq!(metadata.get::<i32>("x").expect("incoming value should win"), 7);
             }
             "set" => {
                 metadata.set("x", 7_i32);
-                assert_eq!(
-                    metadata.get::<i32>("x").expect("replacement should be stored"),
-                    7
-                );
+                assert_eq!(metadata.get::<i32>("x").expect("replacement should be stored"), 7);
             }
             other => panic!("unexpected mutation operation: {other}"),
         }
@@ -469,18 +447,16 @@ fn test_metadata_mutation_removals_drop_nested_values_on_small_stack() {
 
     for depth in [251, 3000] {
         for operation in ["clear", "retain", "merge", "set"] {
-            let output = std::process::Command::new(
-                std::env::current_exe().expect("test binary path should exist"),
-            )
-            .arg("--exact")
-            .arg("test_metadata_mutation_removals_drop_nested_values_on_small_stack")
-            .arg("--nocapture")
-            .env(CHILD, "1")
-            .env(OPERATION, operation)
-            .env(DEPTH, depth.to_string())
-            .env("RUST_MIN_STACK", "262144")
-            .output()
-            .expect("bounded-stack child process should start");
+            let output = std::process::Command::new(std::env::current_exe().expect("test binary path should exist"))
+                .arg("--exact")
+                .arg("test_metadata_mutation_removals_drop_nested_values_on_small_stack")
+                .arg("--nocapture")
+                .env(CHILD, "1")
+                .env(OPERATION, operation)
+                .env(DEPTH, depth.to_string())
+                .env("RUST_MIN_STACK", "262144")
+                .output()
+                .expect("bounded-stack child process should start");
             assert!(
                 output.status.success(),
                 "depth-{depth} {operation} child exited {:?}; stdout: {}; stderr: {}",
@@ -499,16 +475,8 @@ fn test_metadata_set_checked_drops_replaced_nested_values_on_small_stack() {
     if std::env::var_os(CHILD).is_some() {
         let depth = 3000;
         let nested = format!("{}0{}", "[".repeat(depth), "]".repeat(depth));
-        let input = [
-            r#"{"version":1,"values":{"x":{"scalar":{"json":"#,
-            &nested,
-            "}}}}",
-        ]
-        .concat();
-        assert!(
-            input.len() < 16 * 1024,
-            "metadata fixture exceeded input budget"
-        );
+        let input = [r#"{"version":1,"values":{"x":{"scalar":{"json":"#, &nested, "}}}}"].concat();
+        assert!(input.len() < 16 * 1024, "metadata fixture exceeded input budget");
         let json_decode = MetadataLimits::default()
             .json_decode()
             .into_builder()
@@ -528,22 +496,18 @@ fn test_metadata_set_checked_drops_replaced_nested_values_on_small_stack() {
         metadata
             .set_checked(&schema, "x", 7_i32)
             .expect("replacement should satisfy schema");
-        assert_eq!(
-            metadata.get::<i32>("x").expect("replacement should be stored"),
-            7
-        );
+        assert_eq!(metadata.get::<i32>("x").expect("replacement should be stored"), 7);
         return;
     }
 
-    let output =
-        std::process::Command::new(std::env::current_exe().expect("test binary path should exist"))
-            .arg("--exact")
-            .arg("test_metadata_set_checked_drops_replaced_nested_values_on_small_stack")
-            .arg("--nocapture")
-            .env(CHILD, "1")
-            .env("RUST_MIN_STACK", "262144")
-            .output()
-            .expect("bounded-stack child process should start");
+    let output = std::process::Command::new(std::env::current_exe().expect("test binary path should exist"))
+        .arg("--exact")
+        .arg("test_metadata_set_checked_drops_replaced_nested_values_on_small_stack")
+        .arg("--nocapture")
+        .env(CHILD, "1")
+        .env("RUST_MIN_STACK", "262144")
+        .output()
+        .expect("bounded-stack child process should start");
     assert!(
         output.status.success(),
         "set_checked child exited {:?}; stdout: {}; stderr: {}",
@@ -559,16 +523,8 @@ fn test_metadata_from_iterator_duplicate_drops_nested_values_on_small_stack() {
     if std::env::var_os(CHILD).is_some() {
         let depth = 3000;
         let nested = format!("{}0{}", "[".repeat(depth), "]".repeat(depth));
-        let input = [
-            r#"{"version":1,"values":{"x":{"scalar":{"json":"#,
-            &nested,
-            "}}}}",
-        ]
-        .concat();
-        assert!(
-            input.len() < 16 * 1024,
-            "metadata fixture exceeded input budget"
-        );
+        let input = [r#"{"version":1,"values":{"x":{"scalar":{"json":"#, &nested, "}}}}"].concat();
+        assert!(input.len() < 16 * 1024, "metadata fixture exceeded input budget");
         let json_decode = MetadataLimits::default()
             .json_decode()
             .into_builder()
@@ -581,30 +537,21 @@ fn test_metadata_from_iterator_duplicate_drops_nested_values_on_small_stack() {
             .expect("bounded limits should be valid");
         let mut metadata = Metadata::decode_json_slice_with_limits(input.as_bytes(), limits)
             .expect("deep metadata value should be admitted");
-        let deep_value = metadata
-            .remove("x")
-            .expect("deep value should be present");
-        let entries = vec![
-            ("x".to_owned(), deep_value),
-            ("x".to_owned(), 7_i32.into()),
-        ];
+        let deep_value = metadata.remove("x").expect("deep value should be present");
+        let entries = vec![("x".to_owned(), deep_value), ("x".to_owned(), 7_i32.into())];
         let collected: Metadata = entries.into_iter().collect();
-        assert_eq!(
-            collected.get::<i32>("x").expect("last duplicate should win"),
-            7
-        );
+        assert_eq!(collected.get::<i32>("x").expect("last duplicate should win"), 7);
         return;
     }
 
-    let output =
-        std::process::Command::new(std::env::current_exe().expect("test binary path should exist"))
-            .arg("--exact")
-            .arg("test_metadata_from_iterator_duplicate_drops_nested_values_on_small_stack")
-            .arg("--nocapture")
-            .env(CHILD, "1")
-            .env("RUST_MIN_STACK", "262144")
-            .output()
-            .expect("bounded-stack child process should start");
+    let output = std::process::Command::new(std::env::current_exe().expect("test binary path should exist"))
+        .arg("--exact")
+        .arg("test_metadata_from_iterator_duplicate_drops_nested_values_on_small_stack")
+        .arg("--nocapture")
+        .env(CHILD, "1")
+        .env("RUST_MIN_STACK", "262144")
+        .output()
+        .expect("bounded-stack child process should start");
     assert!(
         output.status.success(),
         "FromIterator child exited {:?}; stdout: {}; stderr: {}",
