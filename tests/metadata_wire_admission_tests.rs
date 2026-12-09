@@ -10,7 +10,8 @@
 #![cfg(feature = "json")]
 
 use std::error::Error;
-use std::process::{Command, Output};
+use std::process::Command;
+use std::process::Output;
 
 use qubit_budget::BudgetError;
 use qubit_budget::ResourceLimit;
@@ -82,8 +83,7 @@ fn run_small_stack_child(
 }
 
 fn assert_small_stack_child(test: &str, environment: &[(&str, String)], markers: &[String]) {
-    run_small_stack_child(test, environment, markers)
-        .unwrap_or_else(|error| panic!("{test}: {error}"));
+    run_small_stack_child(test, environment, markers).unwrap_or_else(|error| panic!("{test}: {error}"));
 }
 
 type DecodeEntry = (
@@ -380,9 +380,7 @@ fn test_nested_json_values_obey_depth_budget_on_a_small_subprocess_stack() {
         .flat_map(|max_depth| {
             ["metadata", "filter operand"]
                 .into_iter()
-                .map(move |entry| {
-                    completion_marker(test, &format!("entry={entry};max_depth={max_depth}"))
-                })
+                .map(move |entry| completion_marker(test, &format!("entry={entry};max_depth={max_depth}")))
         })
         .collect::<Vec<_>>();
     assert_small_stack_child(test, &[(CHILD, "1".to_owned())], &markers);
@@ -514,10 +512,7 @@ fn test_metadata_mutation_removals_drop_nested_values_on_small_stack() {
                     (OPERATION, operation.to_owned()),
                     (DEPTH, depth.to_string()),
                 ],
-                &[completion_marker(
-                    test,
-                    &format!("depth={depth};operation={operation}"),
-                )],
+                &[completion_marker(test, &format!("depth={depth};operation={operation}"))],
             );
         }
     }
@@ -635,39 +630,22 @@ fn test_admitted_tree_nested_value_cleanup_on_small_stack() {
         let case = std::env::var(CASE).unwrap();
         let nested = format!("{}0{}", "[".repeat(depth), "]".repeat(depth));
         let input = match case.as_str() {
-            "success" => [
-                r#"{"version":1,"values":{"x":{"scalar":{"json":"#,
-                &nested,
-                "}}}}",
-            ]
-            .concat(),
+            "success" => [r#"{"version":1,"values":{"x":{"scalar":{"json":"#, &nested, "}}}}"].concat(),
             "seed_error" => format!(
                 r#"{{"version":1,"values":{{"a":{{"scalar":{{"json":{nested}}}}},"z":{{"scalar":{{"int32":"invalid"}}}}}}}}"#
             ),
-            "depth_rejection" => [
-                r#"{"version":1,"values":{"x":{"scalar":{"json":"#,
-                &nested,
-                "}}}}",
-            ]
-            .concat(),
+            "depth_rejection" => [r#"{"version":1,"values":{"x":{"scalar":{"json":"#, &nested, "}}}}"].concat(),
             other => panic!("unexpected case: {other}"),
         };
         assert!(input.len() < 16 * 1024, "input exceeded 16 KiB");
-        let max_depth = if case == "depth_rejection" {
-            128
-        } else {
-            depth + 32
-        };
+        let max_depth = if case == "depth_rejection" { 128 } else { depth + 32 };
         let json_decode = MetadataLimits::default()
             .json_decode()
             .into_builder()
             .max_depth(max_depth)
             .input_bytes_limit(ResourceLimit::new(JsonResource::InputBytes, 16 * 1024))
             .build();
-        let limits = MetadataLimits::builder()
-            .json_decode(json_decode)
-            .build()
-            .unwrap();
+        let limits = MetadataLimits::builder().json_decode(json_decode).build().unwrap();
         match case.as_str() {
             "success" => {
                 let metadata = Metadata::decode_json_slice_with_limits(input.as_bytes(), limits)
@@ -679,10 +657,7 @@ fn test_admitted_tree_nested_value_cleanup_on_small_stack() {
             "seed_error" => {
                 let error = Metadata::decode_json_slice_with_limits(input.as_bytes(), limits)
                     .expect_err("invalid later seed field should fail");
-                assert!(
-                    matches!(error, MetadataWireDecodeError::Decode(_)),
-                    "got {error:?}"
-                );
+                assert!(matches!(error, MetadataWireDecodeError::Decode(_)), "got {error:?}");
                 println!("OBS result=Decode;partial_wire_cleanup=completed");
                 drop(error);
             }
@@ -762,10 +737,7 @@ fn test_metadata_conversion_cleanup_on_small_stack_around_invalid_key() {
             .max_depth(3072)
             .input_bytes_limit(ResourceLimit::new(JsonResource::InputBytes, 16 * 1024))
             .build();
-        let limits = MetadataLimits::builder()
-            .json_decode(json_decode)
-            .build()
-            .unwrap();
+        let limits = MetadataLimits::builder().json_decode(json_decode).build().unwrap();
         let error = Metadata::decode_json_slice_with_limits(input.as_bytes(), limits)
             .expect_err("container payload should fail scalar conversion");
         assert!(
@@ -792,10 +764,7 @@ fn test_metadata_conversion_cleanup_on_small_stack_around_invalid_key() {
         assert_small_stack_child(
             test,
             &[(CHILD, "1".to_owned()), (POSITION, position.to_owned())],
-            &[completion_marker(
-                test,
-                &format!("position={position};depth=3000"),
-            )],
+            &[completion_marker(test, &format!("position={position};depth=3000"))],
         );
     }
 }
@@ -807,22 +776,14 @@ fn test_checked_insert_rejected_nested_value_preserves_map_on_small_stack() {
     if std::env::var_os(CHILD).is_some() {
         let depth = 3000;
         let nested = format!("{}0{}", "[".repeat(depth), "]".repeat(depth));
-        let input = [
-            r#"{"version":1,"values":{"x":{"scalar":{"json":"#,
-            &nested,
-            "}}}}",
-        ]
-        .concat();
+        let input = [r#"{"version":1,"values":{"x":{"scalar":{"json":"#, &nested, "}}}}"].concat();
         let json_decode = MetadataLimits::default()
             .json_decode()
             .into_builder()
             .max_depth(3072)
             .input_bytes_limit(ResourceLimit::new(JsonResource::InputBytes, 16 * 1024))
             .build();
-        let limits = MetadataLimits::builder()
-            .json_decode(json_decode)
-            .build()
-            .unwrap();
+        let limits = MetadataLimits::builder().json_decode(json_decode).build().unwrap();
         let rejected = Metadata::decode_json_slice_with_limits(input.as_bytes(), limits)
             .expect("deep value should be admitted")
             .remove("x")
@@ -840,10 +801,7 @@ fn test_checked_insert_rejected_nested_value_preserves_map_on_small_stack() {
         let error = metadata
             .insert_checked(&schema, "x", rejected)
             .expect_err("JSON value must fail Int32 schema");
-        assert!(
-            matches!(error, MetadataError::TypeMismatch { .. }),
-            "got {error:?}"
-        );
+        assert!(matches!(error, MetadataError::TypeMismatch { .. }), "got {error:?}");
         assert_eq!(metadata.len(), 1);
         assert_eq!(metadata.get::<i32>("stable").unwrap(), 7);
         assert!(!metadata.contains_key("x"));

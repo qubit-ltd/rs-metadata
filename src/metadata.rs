@@ -285,12 +285,9 @@ impl Metadata {
                 crate::MetadataWireDecodeError::Domain,
             )
         })?;
-        let values = maybe_grow(512 * 1024, 4 * 1024 * 1024, || Self::from_wire(wire))
-            .map_err(|error| {
-                crate::MetadataWireDecodeError::InvalidJson(
-                    <serde_json::Error as DeError>::custom(error),
-                )
-            })?;
+        let values = maybe_grow(512 * 1024, 4 * 1024 * 1024, || Self::from_wire(wire)).map_err(|error| {
+            crate::MetadataWireDecodeError::InvalidJson(<serde_json::Error as DeError>::custom(error))
+        })?;
         let metadata = Self(values);
         Ok(metadata)
     }
