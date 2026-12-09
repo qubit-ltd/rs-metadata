@@ -334,7 +334,7 @@ assert!(filter.matches(&metadata));
 对缺失 key 或 `Value::Unset` 进行相等、范围和集合比较会得到 unknown。具体值的类型或运算不兼容、
 数值比较失败时也可能得到 unknown。不同类型的值不会隐式转换；兼容数值类型由
 `NumericComparisonPolicy` 决定。取反会保留 unknown，因此 `ne`、否定比较和 `not_in_set` 不能绕过
-不可比较的类型。集合条件逐项比较候选，并由确定结果优先于 unknown 候选。公开的 `matches` 只有在结果
+不可比较的类型。集合条件逐项比较候选：只要有相等候选，就立即确定包含或排除结果，即使其他候选不可比。若没有相等候选，只要存在不可比候选，结果就为 unknown；只有所有候选都确定不相等时，才是确定的未命中。公开的 `matches` 只有在结果
 明确为 true 时才返回 `true`。存在性谓词仍返回确定值：没有存储具体值时，`exists` 为 false、
 `not_exists` 为 true；所以 `exists("key").not()` 也为 true。布尔组合遵循确定值优先：
 `false AND unknown` 为 `false`，`true OR unknown` 为 `true`，其余混合情况保持 unknown。
@@ -716,13 +716,15 @@ fn encode_metadata_file(
 `to_json_vec` 和 `to_json_writer` 使用默认输出预算；若
 `MetadataLimits` 配置了自定义编码 profile，调用时要显式传入 `limits.json_encode()`。
 修改 `json_decode` 不会改变输出 profile。启用 `schema` feature 后，`MetadataSchema`
-也提供同一组 `to_json_vec*` 和 `to_json_writer*` 方法。 Metadata 和 schema 的有界编码遇到 V1 wire 限额时都会返回 `Domain(MetadataError::WireLimitExceeded { kind, value, maximum })`，并优先于 JSON 输出预算检查。原先针对 schema 限额匹配 `Json` 的调用方应改为匹配 `Domain` 并读取这些字段；普通 Serde 序列化错误仍为 `Json`。
+也提供同一组 `to_json_vec*` 和 `to_json_writer*` 方法。 Metadata 和 schema 的有界编码遇到 V1 wire 限额时都会返回 `Domain(MetadataError::WireLimitExceeded { kind, value, maximum })`，并优先于 JSON 输出预算检查。原先针对 schema 限额匹配 `Json` 的调用方应改为匹配 `Domain` 并读取这些字段。通用 Serde 序列化返回 `S::Error`；有界 JSON 序列化失败归为 `Json`。
 
 编码器会先检查值是否可表示以及预算是否足够，再生成完整的紧凑 JSON 缓冲区。若调用方只需
 校验 metadata，后续不会使用编码字节，可调用 `Metadata::validate_json_with_limits`；它执行相同的
 wire、值、序列化和输出预算检查，但不保留该缓冲区。此 API 需要启用 `json` feature，并显式传入
-相同的 `JsonEncodeLimits`；输出限制按紧凑编码后的字节数计算。writer API 仍会先缓冲完整输出，
-目标写入失败时仍可能留下部分字节。
+相同的 `JsonEncodeLimits`；输出限制按紧凑编码后的字节数计算。校验 API 增量记账输出预算，
+而 Vec 编码一次检查完整缓冲区长度，因此两者的 `BudgetError::Insufficient` 可能报告不同的
+`remaining` 和 `requested` 值。wire 契约和 JSON value preflight 仍先于输出记账。writer API 会先
+缓冲完整输出，目标写入失败时仍可能留下部分字节。
 
 将输出预算设为 1 字节可以稳定观察拒绝结果：
 
@@ -745,7 +747,7 @@ assert!(matches!(
 
 遇到预算错误时，应缩减输出，或按应用策略调整预算；不要对同一载荷改用无限额配置重试。
 `MetadataWireEncodeError` 还会区分 `Quantity`、`Syntax`、`Json` 和 `Io`。Metadata 与 schema
-wire 契约错误使用 `Domain(MetadataError::WireLimitExceeded { kind, value, maximum })`，保留限制类别和实际测量值。schema 编码会先执行领域限制 preflight，再检查 JSON 输出预算。迁移原先将 schema 限额错误视为 `Json` 的代码时，应改为匹配 `Domain` 并读取这些字段；普通 Serde 序列化错误仍为 `Json`。该枚举标记为 `non_exhaustive`，穷举匹配时应保留兜底分支。
+wire 契约错误使用 `Domain(MetadataError::WireLimitExceeded { kind, value, maximum })`，保留限制类别和实际测量值。schema 编码会先执行领域限制 preflight，再检查 JSON 输出预算。迁移原先将 schema 限额错误视为 `Json` 的代码时，应改为匹配 `Domain` 并读取这些字段。通用 Serde 序列化返回 `S::Error`；有界 JSON 序列化失败归为 `Json`。该枚举标记为 `non_exhaustive`，穷举匹配时应保留兜底分支。
 
 启用 `json` 和 `filter` 后，`MetadataFilter` 也支持有界 JSON 编码。`to_json_vec` 和
 `to_json_writer` 使用默认 JSON 输出预算；`to_json_vec_with_limits` 和
@@ -812,8 +814,8 @@ map 条目数限制为 4,096，key 长度限制为 256 个 UTF-8 字节。通用
 serializer 的错误类型（`S::Error`），例如 `serde_json::Error`；领域错误会通过 `custom`
 转换，因此调用方不能直接在该返回值上匹配 `MetadataWireEncodeError::Domain`。有界的
 `to_json_vec*` 和 `to_json_writer*` helper 则返回 `MetadataWireEncodeError`，并将 wire 限额错误
-保留为 `Domain(MetadataError::WireLimitExceeded { .. })`，且先检查领域限制，再检查 JSON
-输出预算。若需要结构化的 `MetadataError` 详情，可在通用序列化前调用
+保留为 `Domain(MetadataError::WireLimitExceeded { .. })`。普通 JSON 序列化失败归为
+`Json`。编码会先检查 wire 契约和 JSON value 预算，再进行增量输出预算记账。若需要结构化的 `MetadataError` 详情，可在通用序列化前调用
 `validate_wire_contract()`。这些硬性 wire 限制与默认严格解码器共享；生成交换数据时应在生产端
 保持在限制以内。针对特定边界时，接收方控制的 JSON 限制可以进一步降低资源上限。
 
@@ -911,7 +913,8 @@ Filter 兼容性检查和已存 metadata 校验的目的不同。前者为构造
 ```text
 rust-common/
 ├── rs-json/
-└── rs-metadata/
+├── rs-metadata/
+└── rs-value/
 ```
 
 如果应用直接引用 `qubit-json` 类型，同时使用 `qubit-metadata` 的 JSON API，
@@ -920,19 +923,18 @@ rust-common/
 ```toml
 [patch.crates-io]
 qubit-json = { path = "../rs-json" }
+qubit-value = { path = "../rs-value" }
 ```
 
-根据消费根目录调整相对路径。直接依赖的版本需与 metadata 兼容（`qubit-json = "^0.12"`），
+根据消费根目录调整两个相对路径。直接依赖的版本需与 metadata 兼容（`qubit-json = "^0.13"`），
 随后重新生成并检查消费方的 `Cargo.lock`，例如执行
-`cargo update --manifest-path Cargo.toml -p qubit-json`。使用
-`cargo metadata --locked --format-version 1` 检查解析结果：应只有一个
-`qubit-json` package ID，且其 `manifest_path` 应指向预期的 `rs-json` checkout。
+`cargo update --manifest-path Cargo.toml -p qubit-json -p qubit-value`。使用
+`cargo metadata --locked --format-version 1` 检查解析结果：每个 package 应只有一个
+package ID，且 `manifest_path` 应指向预期的同级 checkout。
 再通过 `git -C ../rs-json rev-parse HEAD` 单独核对 checkout 提交。
 
-Cargo 根据包名和来源共同识别包实例。两个来源不同、版本同为 0.12 的
-`qubit-json` 仍定义不同的 Rust 类型，因此 metadata 公共错误变体中的共享
-`JsonDecodeError` 无法与直接导入的副本视为同一类型。将两个依赖统一解析到同一 checkout，
-可保持公开错误签名一致，并使 `From`、模式匹配和 `Error::source()` 下转型正常互通。
-
-已知的 `rs-task` 消费者包括主清单和七个独立 fixture 清单。其现有 metadata 版本约束仍兼容，
-无需调整版本。本轮通过独立 fixture 记录并检查源码身份配置，但不迁移 `rs-task`。
+Cargo 根据包名和来源共同识别包实例。相同包名和版本、但来源不同的 package 会定义不同的
+Rust 类型。应将直接和传递的 `qubit-json` 依赖统一解析到同一 checkout，使公开错误类型互通。
+`qubit-value` 也应使用与 `qubit-metadata` 相同的 checkout 和 package identity；保留消费方根目录
+所需的相对 `[patch.crates-io]` 配置。修改 patch 或依赖后，同步消费方 lockfile，并用
+`cargo metadata --locked --format-version 1` 检查 package ID 和 `manifest_path` 均指向预期来源。

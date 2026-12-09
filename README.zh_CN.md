@@ -111,9 +111,10 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 直接配置 `qubit-budget` 的方法见用户手册。
 
-Metadata 和 schema 的有界 JSON 编码遇到 V1 wire 限额时，会返回
-`Domain(MetadataError::WireLimitExceeded { kind, value, maximum })`。原先针对 schema 限额匹配
-`Json` 的调用方应改为匹配 `Domain` 并读取结构化字段；普通 Serde 序列化错误仍为 `Json`。
+通用 Serde 序列化返回 serializer 的错误类型（`S::Error`）。有界 JSON helper 则返回
+`MetadataWireEncodeError`：普通 JSON 序列化失败归为 `Json`，V1 wire 限额失败归为
+`Domain(MetadataError::WireLimitExceeded { kind, value, maximum })`。原先针对 schema wire
+限额匹配 `Json` 的调用方应改为匹配 `Domain` 并读取结构化字段。
 
 完整的不可信 JSON 输入应使用有界 slice 解码。解码和编码 profile 相互独立，metadata
 领域限制不能替代共享 JSON 遍历预算。成功接纳时，decoder 会在共享 limits 下物化完整的唯一键源树；
@@ -134,7 +135,9 @@ Metadata 和 schema 的有界 JSON 编码遇到 V1 wire 限额时，会返回
   没有存储具体值时，`exists` 为 false、`not_exists` 为 true，因此 `exists(...).not()` 为 true。
   布尔组合遵循确定值优先的规则：`false AND unknown` 为 `false`，`true OR unknown` 为 `true`；
   其余混合情况保持 `unknown`。
-  具体示例见[Filter 的三值逻辑](doc/user_guide.zh_CN.md#filter-的三值逻辑)。
+  集合条件逐项比较候选。只要有相等候选，就由它确定包含或排除结果，即使其他候选不可比。
+  若没有相等候选，但存在不可比候选，结果为 unknown；若所有候选都确定不相等，结果就是确定的
+  未命中。具体示例见[Filter 的三值逻辑](doc/user_guide.zh_CN.md#filter-的三值逻辑)。
 - 范围表达式可以先构造，不要求此时提供 schema。匹配时，数值比较遵循
   `NumericComparisonPolicy`，字符串按现有字典序比较，其他类型组合结果为 `unknown`。
   `build_checked` 会另行检查已声明字段；若设置

@@ -32,7 +32,9 @@ I/O 出错时仍可能已经写出部分字节。writer API 不会调用 `flush`
 `Metadata` 将字符串 key 映射到 `qubit_value::Value`，迭代和序列化均按 key 排序。`Value::Unset` 是
 已存在的、带声明类型但没有具体值的字段。`MetadataSchema` 区分 required 和 optional 字段，
 并按具体 `DataType` 校验已存值。`MetadataFilter` 根据 metadata 计算 `FilterExpression`。
-接收端 limits 属于运行时策略，不参与序列化、相等性和哈希。
+接收端 limits 属于运行时策略，用于限制 filter 构造和解码，但不会序列化。
+`MetadataFilter` 对 expression、匹配选项和 limits 派生 `PartialEq`，因此 limits 不同的
+filter 不一定相等。该类型不承诺实现 `Hash`。
 
 `get`、`get_ref`、`get_optional` 和 `get_or` 使用值层的类型契约严格读取，全部返回
 `MetadataResult`；可选读取只吸收缺失，不隐藏类型不匹配。借用读取不克隆载荷。
@@ -120,7 +122,8 @@ collection payload），则在领域转换阶段返回 `InvalidJson`。当前 un
 保留 unknown，因此 `ne`、否定比较和 `not_in_set` 不能把 unknown 变为匹配。存在性谓词返回确定的布尔值：
 没有存储具体值时，`exists` 为 false、`not_exists` 为 true，因此 `exists(...).not()` 为 true。
 `matches` 只有在结果明确为 true 时才返回 true。布尔组合遵循确定值优先（`false AND unknown` 为 false，
-`true OR unknown` 为 true），其余混合情况保持 unknown。集合仍按候选逐项比较，并遵循确定结果优先规则。
+`true OR unknown` 为 true），其余混合情况保持 unknown。集合按候选逐项比较：相等候选会立即确定结果，即使另有候选不可比；若没有相等候选，只要存在不可比候选，结果就保持 unknown；只有所有候选都确定
+不相等时，结果才是确定的未命中。
 数值比较策略需要显式配置；近似比较不适合用于排序或分组。
 
 `lt`、`le`、`gt`、`ge` 谓词的构造与 schema 校验是两个阶段。匹配时，数值遵循
@@ -137,7 +140,7 @@ Schema 聚合校验仍通过 `MetadataValidationError::issues()` 保留全部问
 
 
 `MetadataError` 覆盖 metadata 读取和 schema 校验，校验结果可以暴露多个相互独立的问题。Filter
-builder 报告畸形或不兼容表达式。Wire 错误区分领域限制、语法/envelope 失败和不支持版本。有界 metadata 与 schema 编码通过 `MetadataWireEncodeError::Domain` 保留 `MetadataError::WireLimitExceeded`；schema wire preflight 优先于 JSON 输出预算。原先针对 schema wire 限额匹配 `Json` 的调用方应改为匹配 `Domain` 并读取 `kind`、`value` 和 `maximum`；普通 Serde 序列化错误仍使用 `Json`。诊断
+builder 报告畸形或不兼容表达式。Wire 错误区分领域限制、语法/envelope 失败和不支持版本。有界 metadata 与 schema 编码通过 `MetadataWireEncodeError::Domain` 保留 `MetadataError::WireLimitExceeded`；schema wire preflight 优先于 JSON 输出预算。通用 Serde 序列化返回 `S::Error`；有界 JSON 序列化失败使用 `Json`，V1 wire 限额失败使用 `Domain`。原先针对 schema wire 限额匹配 `Json` 的调用方应改为匹配 `Domain` 并读取 `kind`、`value` 和 `maximum`。诊断
 保留有用的类型、数量和版本号，但不嵌入被拒绝的 metadata 值；这属于诊断脱敏，不承诺隐藏任意
 用户 key 或错误文本。复合表达式、filter 和 schema 诊断共用一个累计资源预算；超出预算时使用
 不完整 marker。

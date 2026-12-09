@@ -343,10 +343,13 @@ impl Metadata {
     /// # Errors
     ///
     /// Returns [`crate::MetadataWireEncodeError`] with the same structured
-    /// error categories and validation ordering as
-    /// [`Self::to_json_vec_with_limits`]. The metadata V1 wire contract
-    /// is checked before JSON value budgets; output byte limits apply to
-    /// compact encoded JSON.
+    /// error categories and preflight order as
+    /// [`Self::to_json_vec_with_limits`]. The metadata V1 wire contract and
+    /// JSON value budgets are checked before output accounting. Incremental
+    /// output accounting can report different `BudgetError::Insufficient`
+    /// `remaining` and `requested` values than buffered encoding, which
+    /// requests the complete encoded length at once. Output byte limits apply
+    /// to compact encoded JSON.
     #[cfg(feature = "json")]
     #[inline]
     pub fn validate_json_with_limits(&self, limits: JsonEncodeLimits) -> Result<(), crate::MetadataWireEncodeError> {
