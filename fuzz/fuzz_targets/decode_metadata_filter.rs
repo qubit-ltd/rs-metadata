@@ -71,9 +71,10 @@ fn check(value: MetadataFilter, data: &[u8], base: MetadataLimits, filter: Filte
     let decoded = MetadataFilter::decode_json_slice_with_limits(&encoded, limits, filter)
         .expect("accepted filter should round trip under default JSON budgets");
     assert_eq!(decoded, value);
-    bounded_encode::check(
+    bounded_encode::check_with_payload_limit(
         &encoded,
         bounded_encode::caps(encoded.len(), data.first().copied().unwrap_or(0)),
+        encoded.len(),
         |limits| value.to_json_vec_with_limits(limits),
         |writer, limits| value.to_json_writer_with_limits(writer, limits),
     );
