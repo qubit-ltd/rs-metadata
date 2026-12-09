@@ -26,7 +26,7 @@ include = [
 ]
 
 [workspace]
-exclude = ["fuzz"]
+exclude = ["fuzz", "tests/fixtures/json-source-consumer"]
 
 [workspace.metadata.rs-infra.path-dependencies."../rs-value"]
 git = "https://github.com/qubit-ltd/rs-value.git"
