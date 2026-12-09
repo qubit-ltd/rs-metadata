@@ -142,6 +142,7 @@ dependencies = [
  "qubit-value",
  "serde",
  "serde_json",
+ "stacker",
 ]
 
 [[package]]
