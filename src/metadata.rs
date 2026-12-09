@@ -107,6 +107,16 @@ pub struct Metadata(
     BTreeMap<String, Value>,
 );
 
+impl Drop for Metadata {
+    /// Drops stored values on a grown stack because embedded JSON values use
+    /// recursive destruction in the underlying value representation.
+    fn drop(&mut self) {
+        stacker::maybe_grow(512 * 1024, 4 * 1024 * 1024, || {
+            drop(std::mem::take(&mut self.0));
+        });
+    }
+}
+
 impl Metadata {
     /// Creates an empty metadata object.
     ///
@@ -1092,8 +1102,8 @@ impl Metadata {
     /// The owned, key-sorted map of metadata values.
     #[inline]
     #[must_use]
-    pub fn into_inner(self) -> BTreeMap<String, Value> {
-        self.0
+    pub fn into_inner(mut self) -> BTreeMap<String, Value> {
+        std::mem::take(&mut self.0)
     }
 
     /// Validates that this metadata object fits the strict V1 wire contract.
@@ -1381,8 +1391,8 @@ impl From<Metadata> for BTreeMap<String, Value> {
     ///
     /// The owned sorted map of metadata values.
     #[inline]
-    fn from(meta: Metadata) -> Self {
-        meta.0
+    fn from(mut meta: Metadata) -> Self {
+        std::mem::take(&mut meta.0)
     }
 }
 
@@ -1424,8 +1434,8 @@ impl IntoIterator for Metadata {
     ///
     /// An owning iterator over sorted metadata entries.
     #[inline]
-    fn into_iter(self) -> Self::IntoIter {
-        self.0.into_iter()
+    fn into_iter(mut self) -> Self::IntoIter {
+        std::mem::take(&mut self.0).into_iter()
     }
 }
 

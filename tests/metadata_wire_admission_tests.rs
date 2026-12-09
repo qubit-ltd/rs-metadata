@@ -242,62 +242,92 @@ fn test_nested_json_values_obey_depth_budget_on_a_small_subprocess_stack() {
             .concat()
         };
 
-        let mut metadata_accepted_depth = None;
-        let mut metadata_rejected = false;
-        for depth in 0..=70 {
-            match Metadata::decode_json_slice(make_metadata(depth).as_bytes()) {
-                Ok(_) if !metadata_rejected => metadata_accepted_depth = Some(depth),
-                Err(MetadataWireDecodeError::Budget(BudgetError::LimitExceeded {
-                    resource: JsonResource::Depth,
-                    ..
-                })) => metadata_rejected = true,
-                Ok(_) => panic!("metadata: depth {depth} accepted after a depth rejection"),
-                Err(error) => panic!("metadata: unexpected depth {depth} result: {error:?}"),
-            }
-        }
-        let metadata_accepted_depth = metadata_accepted_depth.expect("some metadata depths should be accepted");
-        assert!(metadata_rejected, "metadata: larger depths should be budget-rejected");
-        assert!(metadata_accepted_depth < 70);
+        for max_depth in [128, 256] {
+            let bounded_limits = || {
+                let json_decode = MetadataLimits::default()
+                    .json_decode()
+                    .into_builder()
+                    .max_depth(max_depth)
+                    .input_bytes_limit(ResourceLimit::new(JsonResource::InputBytes, 16 * 1024))
+                    .build();
+                MetadataLimits::builder()
+                    .json_decode(json_decode)
+                    .build()
+                    .expect("bounded limits should be valid")
+            };
 
-        let mut filter_accepted_depth = None;
-        let mut filter_rejected = false;
-        for depth in 0..=70 {
-            let input = make_filter(depth);
-            let result = MetadataFilter::decode_json_slice_with_limits(
-                input.as_bytes(),
-                MetadataLimits::default(),
-                FilterLimits::MAX,
-            );
-            match result {
-                Ok(_) if !filter_rejected => filter_accepted_depth = Some(depth),
-                Err(MetadataWireDecodeError::Budget(BudgetError::LimitExceeded {
-                    resource: JsonResource::Depth,
-                    ..
-                })) => filter_rejected = true,
-                Ok(_) => panic!("filter operand: depth {depth} accepted after a depth rejection"),
-                Err(error) => panic!("filter operand: unexpected depth {depth} result: {error:?}"),
+            for (entry, make_input) in [
+                ("metadata", &make_metadata as &dyn Fn(usize) -> String),
+                ("filter operand", &make_filter as &dyn Fn(usize) -> String),
+            ] {
+                let mut accepted_depth = None;
+                let mut rejected_depth = None;
+                for depth in 0..=max_depth + 8 {
+                    let input = make_input(depth);
+                    assert!(
+                        input.len() < 16 * 1024,
+                        "{entry}: input budget fixture too large"
+                    );
+                    let result = if entry == "metadata" {
+                        Metadata::decode_json_slice_with_limits(input.as_bytes(), bounded_limits())
+                            .map(|value| {
+                                drop(value);
+                            })
+                    } else {
+                        MetadataFilter::decode_json_slice_with_limits(
+                            input.as_bytes(),
+                            bounded_limits(),
+                            FilterLimits::MAX,
+                        )
+                        .map(|value| {
+                            drop(value);
+                        })
+                    };
+                    match result {
+                        Ok(()) if rejected_depth.is_none() => accepted_depth = Some(depth),
+                        Err(MetadataWireDecodeError::Budget(BudgetError::LimitExceeded {
+                            resource: JsonResource::Depth,
+                            ..
+                        })) if rejected_depth.is_none() => rejected_depth = Some(depth),
+                        Ok(()) => panic!("{entry}: depth {depth} accepted after rejection"),
+                        Err(error) => panic!("{entry}: unexpected depth {depth} result: {error:?}"),
+                    }
+                    if rejected_depth.is_some() {
+                        break;
+                    }
+                }
+                let accepted_depth = accepted_depth.expect("near-limit depth should be accepted");
+                let rejected_depth = rejected_depth.expect("over-limit depth should be rejected");
+                assert!(
+                    accepted_depth > max_depth - 16,
+                    "{entry}: accepted at {accepted_depth} for limit {max_depth}"
+                );
+                println!(
+                    "{entry}: max_depth={max_depth}, accepted_nested_depth={accepted_depth}, rejected_nested_depth={rejected_depth}, input_budget=16384, stack=262144"
+                );
             }
         }
-        let filter_accepted_depth = filter_accepted_depth.expect("some filter depths should be accepted");
-        assert!(
-            filter_rejected,
-            "filter operand: larger depths should be budget-rejected"
-        );
-        assert!(filter_accepted_depth < 70);
         return;
     }
 
-    let output = std::process::Command::new(std::env::current_exe().expect("test binary path should exist"))
-        .arg("--exact")
-        .arg("test_nested_json_values_obey_depth_budget_on_a_small_subprocess_stack")
-        .arg("--nocapture")
-        .env(CHILD, "1")
-        .env("RUST_MIN_STACK", "262144")
-        .output()
-        .expect("bounded-stack child process should start");
+    let output =
+        std::process::Command::new(std::env::current_exe().expect("test binary path should exist"))
+            .arg("--exact")
+            .arg("test_nested_json_values_obey_depth_budget_on_a_small_subprocess_stack")
+            .arg("--nocapture")
+            .env(CHILD, "1")
+            .env("RUST_MIN_STACK", "262144")
+            .output()
+            .expect("bounded-stack child process should start");
     assert!(
         output.status.success(),
         "bounded-stack child exited {:?}; stdout: {}; stderr: {}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    eprintln!(
+        "bounded-stack child exit={:?}; stdout={}; stderr={}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)

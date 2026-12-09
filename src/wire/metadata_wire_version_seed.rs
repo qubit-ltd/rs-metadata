@@ -77,7 +77,7 @@ where
     F: FnOnce() -> S,
     S: for<'de> DeserializeSeed<'de, Value = T>,
 {
-    seed().deserialize(value)
+    stacker::maybe_grow(512 * 1024, 4 * 1024 * 1024, || seed().deserialize(value))
 }
 
 /// Wraps an error produced by deserializing an admitted tree with the shared

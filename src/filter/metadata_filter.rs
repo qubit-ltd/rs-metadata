@@ -92,6 +92,19 @@ pub struct MetadataFilter {
     limits: Transient<FilterLimits>,
 }
 
+impl Drop for MetadataFilter {
+    /// Drops filter operands on a grown stack because embedded JSON values use
+    /// recursive destruction in the underlying value representation.
+    fn drop(&mut self) {
+        stacker::maybe_grow(512 * 1024, 4 * 1024 * 1024, || {
+            drop(std::mem::replace(
+                &mut self.expression,
+                FilterExpression::match_none(),
+            ));
+        });
+    }
+}
+
 impl fmt::Debug for MetadataFilter {
     /// Writes the strict-policy diagnostic representation.
     ///

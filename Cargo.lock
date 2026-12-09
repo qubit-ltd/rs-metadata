@@ -544,6 +544,7 @@ dependencies = [
  "qubit-value",
  "serde",
  "serde_json",
+ "stacker",
  "time",
  "url",
 ]
