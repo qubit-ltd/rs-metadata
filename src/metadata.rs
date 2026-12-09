@@ -170,8 +170,8 @@ impl Metadata {
     /// materialization fails, the decoder rechecks the input in an independent
     /// session with the same limits; a syntax or budget error from that
     /// recheck takes precedence, otherwise the original materialization error
-    /// is retained. This admission recheck runs only for materialization
-    /// errors.
+    /// is retained when rechecking succeeds. Any failed recheck returns its
+    /// own error. This admission recheck runs only for materialization errors.
     ///
     /// # Parameters
     ///
@@ -217,8 +217,8 @@ impl Metadata {
     /// materialization fails, the decoder rechecks the input in an independent
     /// session with the same limits; a syntax or budget error from that
     /// recheck takes precedence, otherwise the original materialization error
-    /// is retained. This admission recheck runs only for materialization
-    /// errors.
+    /// is retained when rechecking succeeds. Any failed recheck returns its
+    /// own error. This admission recheck runs only for materialization errors.
     ///
     /// # Parameters
     ///
@@ -363,7 +363,10 @@ impl Metadata {
     /// `remaining` and `requested` values than buffered encoding, which checks
     /// the complete output length in one budget request. On incremental
     /// failure, those values do not represent the length of a complete JSON
-    /// document. Output byte limits apply to compact encoded JSON.
+    /// document. Buffered encoding checks the prospective appended length
+    /// before each append and accounts for the complete length only after
+    /// encoding succeeds. Failure fields report the measured state at the
+    /// failing check. Output byte limits apply to compact encoded JSON.
     #[cfg(feature = "json")]
     #[inline]
     pub fn validate_json_with_limits(&self, limits: JsonEncodeLimits) -> Result<(), crate::MetadataWireEncodeError> {

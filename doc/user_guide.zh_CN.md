@@ -563,7 +563,7 @@ key 256 个 UTF-8 字节。`MetadataLimits` 将这些 metadata 领域限制与�
 格式错误、重复键或超预算输入会在共享接纳阶段被拒绝，早于版本分类和 V1 领域校验。
 
 如果源树物化本身失败，接纳阶段会创建独立 decoder session，并使用同一组 limits 和忽略主体值的 seed 重查
-完整输入。重查得到的语法或共享预算错误优先返回；若重查通过，则保留最初的物化错误。这项额外的接纳扫描
+完整输入。重查失败时返回该次重查自身的错误；若重查成功，则保留最初的物化错误。这项额外的接纳扫描
 只发生在物化失败路径。接纳成功后，版本 seed 和 V1 seed 各消费缓存树一次。Serde seed
 失败使用本次捕获的错误；Domain 和 Filter 失败直接返回已捕获的结构化详情，不会重放原输入。
 收紧 `FilterLimits` 不会阻止源树物化，因此应同时配置通用 JSON 预算和领域限制。
@@ -816,7 +816,8 @@ serializer 的错误类型（`S::Error`），例如 `serde_json::Error`；领域
 `to_json_vec*` 和 `to_json_writer*` helper 则返回 `MetadataWireEncodeError`，并将 wire 限额错误
 保留为 `Domain(MetadataError::WireLimitExceeded { .. })`。普通 JSON 序列化失败归为
 `Json`。编码会先检查 wire 契约和 JSON value 预算，再将完整缓冲 JSON 输出的长度与输出字节预算
-比较。若需要结构化的 `MetadataError` 详情，可在通用序列化前调用
+比较。缓冲编码会在每次追加前检查追加后的预期长度，并仅在编码成功后按完整长度入账；失败字段只反映失败检查时
+测得的状态。若需要结构化的 `MetadataError` 详情，可在通用序列化前调用
 `validate_wire_contract()`。这些硬性 wire 限制与默认严格解码器共享；生成交换数据时应在生产端
 保持在限制以内。针对特定边界时，接收方控制的 JSON 限制可以进一步降低资源上限。
 
