@@ -372,7 +372,7 @@ comparison fails. Values are not implicitly converted between types; compatible
 numeric types are determined by `NumericComparisonPolicy`. Negation preserves
 unknown, so `ne`, negated comparisons, and `not_in_set` cannot bypass an
 incomparable type. For a membership condition, candidates are compared
-individually and a definite result takes precedence over an unknown candidate.
+individually: any equal candidate determines the inclusion or exclusion result immediately, even if another candidate is incomparable. With no equal candidate, any incomparable candidate makes the result unknown; only when all candidates are definitely unequal is there a definite miss.
 The public `matches` method returns `true` only for a definite true result.
 Existence predicates remain definite: `exists` is false and `not_exists` is
 true when no concrete value is stored; consequently, `exists("key").not()` is
@@ -806,16 +806,20 @@ transaction boundaries, retries, and compensation for partial output.
 `MetadataLimits` value contains a custom encode profile, pass
 `limits.json_encode()` explicitly. Changing `json_decode` does not change that
 output profile. `MetadataSchema` has the same `to_json_vec*` and
-`to_json_writer*` family when the `schema` feature is enabled. Both metadata and schema bounded encoders return `Domain(MetadataError::WireLimitExceeded { kind, value, maximum })` for V1 wire-limit violations, before checking JSON output budgets. Callers that previously matched `Json` for schema limits should match `Domain` and inspect those fields; ordinary Serde serialization failures remain `Json`.
+`to_json_writer*` family when the `schema` feature is enabled. Both metadata and schema bounded encoders return `Domain(MetadataError::WireLimitExceeded { kind, value, maximum })` for V1 wire-limit violations, before checking JSON output budgets. Callers that previously matched `Json` for schema limits should match `Domain` and inspect those fields. Generic Serde serialization returns `S::Error`; bounded JSON serialization failures use `Json`.
 
 The encoder checks value representability and budgets before producing the
 compact JSON buffer. When a caller only needs to validate metadata and will not
 use the encoded bytes, `Metadata::validate_json_with_limits` performs the same
 wire, value, serialization, and output-budget checks without retaining that
 buffer. This API is available with the `json` feature and requires the same
-explicit `JsonEncodeLimits`; output limits count compact encoded bytes. The
-writer API still buffers the complete output before writing, and a writer
-failure can leave a prefix at the destination.
+explicit `JsonEncodeLimits`; output limits count compact encoded bytes. Because
+validation accounts for output incrementally while Vec encoding checks the full
+buffer length at once, an output-budget `BudgetError::Insufficient` can report
+different `remaining` and `requested` values between the two APIs. Wire-contract
+and JSON value preflight still precede output accounting. The writer API buffers
+the complete output before writing, and a writer failure can leave a prefix at
+the destination.
 
 A one-byte budget gives a predictable rejection:
 
@@ -843,7 +847,7 @@ unbounded profile. `MetadataWireEncodeError` also distinguishes `Quantity`, `Syn
 `Domain(MetadataError::WireLimitExceeded { kind, value, maximum })`, preserving
 the limit category and measurements. Migrate code that previously treated
 schema wire-limit failures as `Json` by matching `Domain` and inspecting those
-fields; ordinary Serde serialization failures remain `Json`. The enum is `non_exhaustive`, so callers should keep
+fields. Generic Serde serialization returns `S::Error`; bounded JSON serialization failures use `Json`. The enum is `non_exhaustive`, so callers should keep
 a fallback arm when matching all variants.
 
 When both `json` and `filter` are enabled, `MetadataFilter` also has bounded JSON
@@ -921,9 +925,10 @@ Serde serialization returns the serializer's error type (`S::Error`), such as
 `serde_json::Error`; it converts domain failures through `custom`, so callers
 cannot directly match `MetadataWireEncodeError::Domain` on that result. The
 bounded `to_json_vec*` and `to_json_writer*` helpers instead return
-`MetadataWireEncodeError` and preserve wire-limit failures as
-`Domain(MetadataError::WireLimitExceeded { .. })`, checking domain limits
-before JSON output budgets. Call `validate_wire_contract()` before generic
+`MetadataWireEncodeError`: ordinary JSON serialization failures use `Json`, and
+wire-limit failures use `Domain(MetadataError::WireLimitExceeded { .. })`. They
+check the wire contract and JSON value budgets before incremental output-budget
+accounting. Call `validate_wire_contract()` before generic
 serialization when structured `MetadataError` details are needed. These hard
 wire bounds are shared with the default strict decoders; keep them in
 producer-side validation when generating interchange data. Receiver-controlled
@@ -1049,35 +1054,42 @@ at the same checkout level:
 ```text
 rust-common/
 ├── rs-json/
-└── rs-metadata/
+├── rs-metadata/
+└── rs-value/
 ```
 
-If your application directly names `qubit-json` types while also using
-`qubit-metadata`'s JSON API, add the patch to the application's workspace root
+If your application directly constructs or names `qubit_value::Value`,
+declare `qubit-value` directly with the compatible `^0.14` constraint:
+
+```toml
+[dependencies]
+qubit-value = "^0.14"
+```
+
+When directly depending on `qubit-value` or naming `qubit-json` types alongside
+local `qubit-metadata`, add the patches to the application's workspace root
 `Cargo.toml` (Cargo ignores patches declared only by dependencies):
 
 ```toml
 [patch.crates-io]
 qubit-json = { path = "../rs-json" }
+qubit-value = { path = "../rs-value" }
 ```
 
-Adjust the relative path for the consumer root's location. Keep the direct
-dependency version compatible with metadata (`qubit-json = "^0.12"`), then
+Adjust each relative path for the consumer root's location. Use a direct dependency version compatible with metadata (`qubit-json = "^0.13"`), then
 regenerate and review the consumer's `Cargo.lock`, for example with
-`cargo update --manifest-path Cargo.toml -p qubit-json`. Check the resolved
-source with `cargo metadata --locked --format-version 1`: there should be one
-`qubit-json` package ID, and its `manifest_path` should point into the intended
-`rs-json` checkout. Confirm the checkout revision separately with
+`cargo update --manifest-path Cargo.toml -p qubit-json -p qubit-value`. Check
+the resolved source with `cargo metadata --locked --format-version 1`: each
+package should have one package ID, and its `manifest_path` should point into
+the intended sibling checkout. Confirm the checkout revision separately with
 `git -C ../rs-json rev-parse HEAD`.
 
-Cargo identifies package instances by both name and source. Two `qubit-json`
-0.12 packages resolved from different sources define distinct Rust types, so
-the shared `JsonDecodeError` in metadata's public error variants cannot be used
-as the same type as a directly imported copy. Resolving both dependencies to
-the same checkout preserves the public error signatures and lets `From`,
-pattern matching, and `Error::source()` downcasts interoperate.
-
-The known `rs-task` consumers are its main manifest and seven standalone
-fixture manifests. Their existing metadata version pins remain compatible; no
-version change is needed. This round records the source-identity setup and
-checks it with an independent fixture, but does not migrate `rs-task`.
+Cargo identifies package instances by package name and source. Two packages with
+the same name and version but different sources define distinct Rust types.
+Resolve direct and transitive `qubit-json` dependencies to one shared checkout
+so their public error types interoperate. Keep `qubit-value` on the same checkout
+and package identity used by `qubit-metadata`; preserve any consumer-root
+relative `[patch.crates-io]` entry needed for that resolution. After changing
+patches or dependencies, synchronize the consumer's lockfile and verify with
+`cargo metadata --locked --format-version 1` that each package has the intended
+package ID and `manifest_path`.

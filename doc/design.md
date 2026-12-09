@@ -42,8 +42,10 @@ output budgets.
 are sorted by key. `Value::Unset` is a present, typed declaration without a concrete value.
 `MetadataSchema` distinguishes required and optional fields and validates stored
 values against concrete `DataType` declarations. `MetadataFilter` evaluates a
-`FilterExpression` against metadata. Receiver-side limits are runtime policy:
-they are excluded from serialization, equality, and hashing.
+`FilterExpression` against metadata. Receiver-side limits are runtime policy: they constrain filter construction
+and decoding but are not serialized. `MetadataFilter` derives `PartialEq` over its
+expression, matching options, and limits, so filters with different limits need
+not compare equal. The type does not promise `Hash`.
 
 The `get`, `get_ref`, `get_optional`, and `get_or` family reads strictly using
 the value layer's type contract. All return `MetadataResult`; optional reads
@@ -189,8 +191,11 @@ Existence predicates return definite Booleans: `exists` is false and
 `not_exists` is true when no concrete value is stored, so `exists(...).not()`
 is true. `matches` returns true only for definite true. Boolean composition
 uses dominance (`false AND unknown` is false, `true OR unknown` is true); the
-other mixed cases remain unknown. Membership retains its per-candidate
-comparison and definite-result precedence.
+other mixed cases remain unknown. Membership compares candidates individually.
+An equal candidate determines the result immediately, even if another candidate
+is incomparable. Without an equal candidate, any incomparable candidate leaves
+the result unknown; only when every candidate is definitely unequal is the
+result a definite miss.
 Numeric comparison policy is explicit, and approximate comparisons are not
 appropriate for ordering or grouping.
 
@@ -218,9 +223,10 @@ incompatible expressions. Wire errors distinguish domain-limit failures,
 syntax/envelope failures, and unsupported versions. Bounded metadata and schema
 encoding preserve `MetadataError::WireLimitExceeded` in
 `MetadataWireEncodeError::Domain`, with schema wire preflight preceding JSON
-output budgets; ordinary Serde serialization failures remain in `Json`. Callers
-that previously matched `Json` for schema wire limits should match `Domain` and
-inspect `kind`, `value`, and `maximum`. Diagnostics preserve useful
+output budgets. Generic Serde serialization returns `S::Error`; bounded JSON
+serialization failures use `Json`, while V1 wire-limit failures use `Domain`.
+Callers that previously matched `Json` for schema wire limits should match
+`Domain` and inspect `kind`, `value`, and `maximum`. Diagnostics preserve useful
 types, counts, and versions without embedding rejected metadata values. This is
 diagnostic redaction, not a promise to hide arbitrary user keys or error text.
 Composite expression, filter, and schema diagnostics share one cumulative

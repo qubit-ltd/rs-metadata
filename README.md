@@ -129,11 +129,12 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 For direct `qubit-budget` configuration, see the guide.
 
-Metadata and schema bounded JSON encoding return
-`Domain(MetadataError::WireLimitExceeded { kind, value, maximum })` for V1
-wire-limit failures. Callers that previously matched `Json` for schema limits
-should match `Domain` and inspect its structured fields; ordinary Serde
-serialization errors remain `Json`.
+Generic Serde serialization returns the serializer's error type (`S::Error`).
+The bounded JSON helpers instead return `MetadataWireEncodeError`: ordinary
+JSON serialization failures are `Json`, while V1 wire-limit failures are
+`Domain(MetadataError::WireLimitExceeded { kind, value, maximum })`. Callers
+that previously matched `Json` for schema wire limits should match `Domain`
+and inspect its structured fields.
 
 Use bounded slice decoding for complete untrusted JSON input. Decode and encode
 profiles are independent, and metadata domain limits do not replace the shared
@@ -164,7 +165,11 @@ for stage and version-dispatch details.
   is stored, so `exists(...).not()` is true. Boolean composition follows the
   usual dominance rules: `false AND unknown` is `false`, while
   `true OR unknown` is `true`; the remaining mixed cases stay `unknown`.
-  For a concrete example, see [Three-valued filter semantics](doc/user_guide.md#three-valued-filter-semantics).
+  Membership compares candidates one at a time. Any equal candidate determines
+  the inclusion or exclusion result, even if another candidate is incomparable.
+  With no equal candidate, an incomparable candidate makes the result unknown;
+  if every candidate is definitely unequal, the result is a definite miss. For a
+  concrete example, see [Three-valued filter semantics](doc/user_guide.md#three-valued-filter-semantics).
 - Range expressions can be constructed without a schema. During matching,
   numeric comparisons follow `NumericComparisonPolicy`, strings use their
   existing lexicographic order, and other type combinations produce unknown.
