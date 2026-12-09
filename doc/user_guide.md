@@ -1058,8 +1058,16 @@ rust-common/
 └── rs-value/
 ```
 
-If your application directly names `qubit-json` types while also using
-`qubit-metadata`'s JSON API, add the patch to the application's workspace root
+If your application directly constructs or names `qubit_value::Value`,
+declare `qubit-value` directly with the compatible `^0.14` constraint:
+
+```toml
+[dependencies]
+qubit-value = "^0.14"
+```
+
+When directly depending on `qubit-value` or naming `qubit-json` types alongside
+local `qubit-metadata`, add the patches to the application's workspace root
 `Cargo.toml` (Cargo ignores patches declared only by dependencies):
 
 ```toml

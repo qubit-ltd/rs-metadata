@@ -917,8 +917,16 @@ rust-common/
 └── rs-value/
 ```
 
-如果应用直接引用 `qubit-json` 类型，同时使用 `qubit-metadata` 的 JSON API，
-应在应用的 workspace 根 `Cargo.toml` 中添加 patch（Cargo 不会采用依赖项自身声明的 patch）：
+如果应用直接构造或引用 `qubit_value::Value`，应使用兼容的 `^0.14` 约束声明
+`qubit-value` 直接依赖：
+
+```toml
+[dependencies]
+qubit-value = "^0.14"
+```
+
+直接依赖 `qubit-value` 或在使用本地 `qubit-metadata` 时引用 `qubit-json` 类型，
+都应在应用的 workspace 根 `Cargo.toml` 中添加 patch（Cargo 不会采用依赖项自身声明的 patch）：
 
 ```toml
 [patch.crates-io]
