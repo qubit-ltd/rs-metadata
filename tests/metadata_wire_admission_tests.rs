@@ -51,6 +51,13 @@ fn validate_child_output(output: &Output, expected_markers: &[String]) -> Result
             ));
         }
     }
+    for line in stdout
+        .lines()
+        .chain(stderr.lines())
+        .filter(|line| line.starts_with("OBS "))
+    {
+        println!("{line}");
+    }
     Ok(())
 }
 
@@ -615,5 +622,254 @@ fn test_successful_libtest_exit_without_selected_child_marker_is_rejected() {
     assert!(
         error.contains("without completion marker"),
         "unexpected result: {error}"
+    );
+}
+
+#[test]
+fn test_admitted_tree_nested_value_cleanup_on_small_stack() {
+    const CHILD: &str = "RS_METADATA_ADMITTED_TREE_STACK_CHILD";
+    const DEPTH: &str = "RS_METADATA_ADMITTED_TREE_STACK_DEPTH";
+    const CASE: &str = "RS_METADATA_ADMITTED_TREE_STACK_CASE";
+    if std::env::var_os(CHILD).is_some() {
+        let depth = std::env::var(DEPTH).unwrap().parse::<usize>().unwrap();
+        let case = std::env::var(CASE).unwrap();
+        let nested = format!("{}0{}", "[".repeat(depth), "]".repeat(depth));
+        let input = match case.as_str() {
+            "success" => [
+                r#"{"version":1,"values":{"x":{"scalar":{"json":"#,
+                &nested,
+                "}}}}",
+            ]
+            .concat(),
+            "seed_error" => format!(
+                r#"{{"version":1,"values":{{"a":{{"scalar":{{"json":{nested}}}}},"z":{{"scalar":{{"int32":"invalid"}}}}}}}}"#
+            ),
+            "depth_rejection" => [
+                r#"{"version":1,"values":{"x":{"scalar":{"json":"#,
+                &nested,
+                "}}}}",
+            ]
+            .concat(),
+            other => panic!("unexpected case: {other}"),
+        };
+        assert!(input.len() < 16 * 1024, "input exceeded 16 KiB");
+        let max_depth = if case == "depth_rejection" {
+            128
+        } else {
+            depth + 32
+        };
+        let json_decode = MetadataLimits::default()
+            .json_decode()
+            .into_builder()
+            .max_depth(max_depth)
+            .input_bytes_limit(ResourceLimit::new(JsonResource::InputBytes, 16 * 1024))
+            .build();
+        let limits = MetadataLimits::builder()
+            .json_decode(json_decode)
+            .build()
+            .unwrap();
+        match case.as_str() {
+            "success" => {
+                let metadata = Metadata::decode_json_slice_with_limits(input.as_bytes(), limits)
+                    .expect("deep admitted tree should convert");
+                assert_eq!(metadata.len(), 1);
+                drop(metadata);
+                println!("OBS result=success;value_explicitly_dropped=true");
+            }
+            "seed_error" => {
+                let error = Metadata::decode_json_slice_with_limits(input.as_bytes(), limits)
+                    .expect_err("invalid later seed field should fail");
+                assert!(
+                    matches!(error, MetadataWireDecodeError::Decode(_)),
+                    "got {error:?}"
+                );
+                println!("OBS result=Decode;partial_wire_cleanup=completed");
+                drop(error);
+            }
+            "depth_rejection" => {
+                let error = Metadata::decode_json_slice_with_limits(input.as_bytes(), limits)
+                    .expect_err("over-budget nested value should fail");
+                assert!(
+                    matches!(
+                        error,
+                        MetadataWireDecodeError::Budget(BudgetError::LimitExceeded {
+                            resource: JsonResource::Depth,
+                            ..
+                        })
+                    ),
+                    "got {error:?}"
+                );
+                println!("OBS result=Budget(Depth);object=not_created");
+                drop(error);
+            }
+            _ => unreachable!(),
+        }
+        println!(
+            "OBS case={case};depth={depth};max_depth={max_depth};input_bytes={};stack=262144",
+            input.len()
+        );
+        println!(
+            "{}",
+            completion_marker(
+                "test_admitted_tree_nested_value_cleanup_on_small_stack",
+                &format!("case={case};depth={depth}")
+            )
+        );
+        return;
+    }
+
+    for (case, depth) in [
+        ("success", 96),
+        ("success", 224),
+        ("success", 1024),
+        ("seed_error", 1024),
+        ("depth_rejection", 256),
+    ] {
+        let test = "test_admitted_tree_nested_value_cleanup_on_small_stack";
+        let parameters = format!("case={case};depth={depth}");
+        assert_small_stack_child(
+            test,
+            &[
+                (CHILD, "1".to_owned()),
+                (DEPTH, depth.to_string()),
+                (CASE, case.to_owned()),
+            ],
+            &[completion_marker(test, &parameters)],
+        );
+    }
+}
+
+#[test]
+fn test_metadata_conversion_cleanup_on_small_stack_around_invalid_key() {
+    const CHILD: &str = "RS_METADATA_CONVERSION_STACK_CHILD";
+    const POSITION: &str = "RS_METADATA_CONVERSION_STACK_POSITION";
+    if std::env::var_os(CHILD).is_some() {
+        let position = std::env::var(POSITION).unwrap();
+        let depth = 3000;
+        let nested = format!("{}0{}", "[".repeat(depth), "]".repeat(depth));
+        let deep = format!(r#"{{"scalar":{{"json":{nested}}}}}"#);
+        let invalid = r#"{"collection":{"int32":[1]}}"#;
+        let (first_value, second_value) = if position == "before" {
+            (deep.as_str(), invalid)
+        } else {
+            (invalid, deep.as_str())
+        };
+        let input = format!(r#"{{"version":1,"values":{{"a":{first_value},"z":{second_value}}}}}"#);
+        assert!(input.len() < 16 * 1024, "input exceeded 16 KiB");
+        let json_decode = MetadataLimits::default()
+            .json_decode()
+            .into_builder()
+            .max_depth(3072)
+            .input_bytes_limit(ResourceLimit::new(JsonResource::InputBytes, 16 * 1024))
+            .build();
+        let limits = MetadataLimits::builder()
+            .json_decode(json_decode)
+            .build()
+            .unwrap();
+        let error = Metadata::decode_json_slice_with_limits(input.as_bytes(), limits)
+            .expect_err("container payload should fail scalar conversion");
+        assert!(
+            matches!(error, MetadataWireDecodeError::InvalidJson(_)),
+            "got {error:?}"
+        );
+        drop(error);
+        println!(
+            "OBS position={position};depth={depth};max_depth=3072;input_bytes={};stack=262144;error=InvalidJson;metadata=not_returned",
+            input.len()
+        );
+        println!(
+            "{}",
+            completion_marker(
+                "test_metadata_conversion_cleanup_on_small_stack_around_invalid_key",
+                &format!("position={position};depth={depth}")
+            )
+        );
+        return;
+    }
+
+    for position in ["before", "after"] {
+        let test = "test_metadata_conversion_cleanup_on_small_stack_around_invalid_key";
+        assert_small_stack_child(
+            test,
+            &[(CHILD, "1".to_owned()), (POSITION, position.to_owned())],
+            &[completion_marker(
+                test,
+                &format!("position={position};depth=3000"),
+            )],
+        );
+    }
+}
+
+#[cfg(feature = "schema")]
+#[test]
+fn test_checked_insert_rejected_nested_value_preserves_map_on_small_stack() {
+    const CHILD: &str = "RS_METADATA_CHECKED_INSERT_STACK_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let depth = 3000;
+        let nested = format!("{}0{}", "[".repeat(depth), "]".repeat(depth));
+        let input = [
+            r#"{"version":1,"values":{"x":{"scalar":{"json":"#,
+            &nested,
+            "}}}}",
+        ]
+        .concat();
+        let json_decode = MetadataLimits::default()
+            .json_decode()
+            .into_builder()
+            .max_depth(3072)
+            .input_bytes_limit(ResourceLimit::new(JsonResource::InputBytes, 16 * 1024))
+            .build();
+        let limits = MetadataLimits::builder()
+            .json_decode(json_decode)
+            .build()
+            .unwrap();
+        let rejected = Metadata::decode_json_slice_with_limits(input.as_bytes(), limits)
+            .expect("deep value should be admitted")
+            .remove("x")
+            .unwrap();
+        eprintln!(
+            "OBS decoded_and_removed depth={depth};max_depth=3072;input_bytes={};stack=262144",
+            input.len()
+        );
+        let schema = MetadataSchema::builder()
+            .optional("x", DataType::Int32)
+            .build()
+            .unwrap();
+        let mut metadata = Metadata::new().with("stable", 7_i32);
+        eprintln!("OBS starting_insert_checked depth={depth};error=TypeMismatch;map=unchanged");
+        let error = metadata
+            .insert_checked(&schema, "x", rejected)
+            .expect_err("JSON value must fail Int32 schema");
+        assert!(
+            matches!(error, MetadataError::TypeMismatch { .. }),
+            "got {error:?}"
+        );
+        assert_eq!(metadata.len(), 1);
+        assert_eq!(metadata.get::<i32>("stable").unwrap(), 7);
+        assert!(!metadata.contains_key("x"));
+        println!(
+            "OBS result=TypeMismatch;map_len={};stable_value=7;rejected_key_absent=true;depth={depth};max_depth=3072;stack=262144",
+            metadata.len()
+        );
+        drop(error);
+        drop(metadata);
+        println!(
+            "{}",
+            completion_marker(
+                "test_checked_insert_rejected_nested_value_preserves_map_on_small_stack",
+                "depth=3000;max_depth=3072;stack=262144;error=TypeMismatch;map=unchanged"
+            )
+        );
+        return;
+    }
+
+    let test = "test_checked_insert_rejected_nested_value_preserves_map_on_small_stack";
+    assert_small_stack_child(
+        test,
+        &[(CHILD, "1".to_owned())],
+        &[completion_marker(
+            test,
+            "depth=3000;max_depth=3072;stack=262144;error=TypeMismatch;map=unchanged",
+        )],
     );
 }

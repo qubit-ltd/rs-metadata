@@ -285,9 +285,13 @@ impl Metadata {
                 crate::MetadataWireDecodeError::Domain,
             )
         })?;
-        let metadata = Self(Self::from_wire(wire).map_err(|error| {
-            crate::MetadataWireDecodeError::InvalidJson(<serde_json::Error as DeError>::custom(error))
-        })?);
+        let values = maybe_grow(512 * 1024, 4 * 1024 * 1024, || Self::from_wire(wire))
+            .map_err(|error| {
+                crate::MetadataWireDecodeError::InvalidJson(
+                    <serde_json::Error as DeError>::custom(error),
+                )
+            })?;
+        let metadata = Self(values);
         Ok(metadata)
     }
 
@@ -930,9 +934,11 @@ impl Metadata {
     where
         T: Into<Value>,
     {
-        let value = value.into();
-        schema.validate_entry(key, &value)?;
-        Ok(self.insert(key, value))
+        maybe_grow(512 * 1024, 4 * 1024 * 1024, || {
+            let value = value.into();
+            schema.validate_entry(key, &value)?;
+            Ok(self.insert(key, value))
+        })
     }
 
     /// Sets a typed value after schema validation and returns this metadata
