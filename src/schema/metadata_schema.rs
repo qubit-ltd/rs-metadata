@@ -177,8 +177,8 @@ impl MetadataSchema {
     /// materialization fails, the decoder rechecks the input in an independent
     /// session with the same limits; a syntax or budget error from that
     /// recheck takes precedence, otherwise the original materialization error
-    /// is retained. This admission recheck runs only for materialization
-    /// errors.
+    /// is retained when rechecking succeeds. Any failed recheck returns its
+    /// own error. This admission recheck runs only for materialization errors.
     ///
     /// # Parameters
     ///
@@ -216,8 +216,8 @@ impl MetadataSchema {
     /// materialization fails, the decoder rechecks the input in an independent
     /// session with the same limits; a syntax or budget error from that
     /// recheck takes precedence, otherwise the original materialization error
-    /// is retained. This admission recheck runs only for materialization
-    /// errors.
+    /// is retained when rechecking succeeds. Any failed recheck returns its
+    /// own error. This admission recheck runs only for materialization errors.
     ///
     /// # Parameters
     ///

@@ -45,10 +45,11 @@ values against concrete `DataType` declarations. `MetadataFilter` evaluates a
 `FilterExpression` against metadata. Receiver-side limits are runtime policy: they constrain filter construction
 and decoding but are not serialized. `MetadataFilter` stores them as
 `Transient<FilterLimits>`, so receiver-side limits are excluded from both V1
-serialization and derived `PartialEq`. Deserializing the same filter expression
-under different receiver limits therefore produces equal filters; compare
-`limits()` separately when the receiving policy matters. The type does not
-promise `Hash`.
+serialization and derived `PartialEq`. Equality implies the same filter value
+only when both filters decode successfully and their expressions and match
+options are equal. Receiver limits still govern admission and do not
+participate in equality; compare `limits()` separately when the receiving
+policy matters. The type does not promise `Hash`.
 
 The `get`, `get_ref`, `get_optional`, and `get_or` family reads strictly using
 the value layer's type contract. All return `MetadataResult`; optional reads

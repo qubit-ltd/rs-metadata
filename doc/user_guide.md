@@ -635,9 +635,8 @@ during shared admission, before version classification or V1 domain checks.
 
 If source-tree materialization itself fails, admission creates an independent
 decode session with the same limits and rechecks the complete input using a
-seed that ignores body values. A syntax or shared-budget error from this
-recheck takes precedence; if the recheck succeeds, the original materialization
-error is retained. This extra admission scan occurs only on the materialization
+seed that ignores body values. Any failed recheck returns its own error; if the recheck succeeds, the original
+materialization error is retained. This extra admission scan occurs only on the materialization
 failure path. After admission, each version and V1 seed consumes the cached
 tree once. Serde seed failures use their captured error; domain and filter
 failures return their captured structured details without replaying the input.
@@ -808,8 +807,10 @@ transaction boundaries, retries, and compensation for partial output.
 output profile. `MetadataSchema` has the same `to_json_vec*` and
 `to_json_writer*` family when the `schema` feature is enabled. Both metadata and schema bounded encoders return `Domain(MetadataError::WireLimitExceeded { kind, value, maximum })` for V1 wire-limit violations, before checking JSON output budgets. Callers that previously matched `Json` for schema limits should match `Domain` and inspect those fields. Generic Serde serialization returns `S::Error`; bounded JSON serialization failures use `Json`.
 
-The buffered encoder checks the complete output length in one `OutputBytes`
-budget request. When a caller only needs to validate metadata and will not use
+The buffered encoder checks the prospective appended length against the
+`OutputBytes` budget before each append and accounts for the complete length
+only after encoding succeeds. Failure fields report the measured state at the
+failing check. When a caller only needs to validate metadata and will not use
 the encoded bytes, `Metadata::validate_json_with_limits` applies that budget
 incrementally to bytes emitted by the serializer without retaining them. This
 API is available with the `json` feature and requires explicit
