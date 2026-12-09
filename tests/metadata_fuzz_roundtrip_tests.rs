@@ -248,3 +248,84 @@ fn test_filter_roundtrip_oracle_allows_number_normalization_growth() {
         .expect("strict decoding should accept the exact encoded length");
     assert_eq!(restored, decoded);
 }
+
+#[test]
+fn test_embedded_json_number_normalization_can_exceed_default_payload_budget() {
+    let mut padding = Vec::with_capacity(4);
+    for _ in 0..4 {
+        padding.push(format!("\"{}\"", "x".repeat(255_000)));
+    }
+    let numbers = std::iter::repeat_n("1e7", 4_096)
+        .collect::<Vec<_>>()
+        .join(",");
+    let payload = format!(
+        r#"{{"padding":[{}],"numbers":[{}]}}"#,
+        padding.join(","),
+        numbers
+    );
+    let input = [r#"{"version":1,"values":{"payload":{"scalar":{"json":"#, &payload, "}}}}"]
+        .concat();
+
+    assert!(input.len() < DEFAULT_MAX_JSON_BYTES);
+    let metadata = Metadata::decode_json_slice(input.as_bytes())
+        .expect("short exponent-form embedded JSON should pass input and payload budgets");
+    let encoded = serde_json::to_vec(&metadata).expect("accepted metadata should serialize canonically");
+    assert!(encoded.len() > input.len());
+
+    let input_only_decode = MetadataLimits::default()
+        .json_decode()
+        .into_builder()
+        .input_bytes_limit(ResourceLimit::new(JsonResource::InputBytes, encoded.len()))
+        .build();
+    let input_only_limits = MetadataLimits::builder()
+        .json_decode(input_only_decode)
+        .build()
+        .expect("input-only widened limits should be valid");
+    let error = Metadata::decode_json_slice_with_limits(&encoded, input_only_limits)
+        .expect_err("canonical payload should exceed the default payload budget");
+    assert!(matches!(
+        error,
+        MetadataWireDecodeError::Budget(qubit_budget::BudgetError::Insufficient {
+            resource: JsonResource::PayloadBytes,
+            ..
+        })
+    ));
+
+    let default_encode_error = metadata
+        .to_json_vec_with_limits(default_json_encode_limits())
+        .expect_err("default encoding should reject its canonical payload size");
+    assert!(matches!(
+        default_encode_error,
+        MetadataWireEncodeError::Budget(qubit_budget::BudgetError::LimitExceeded {
+            resource: JsonResource::PayloadBytes,
+            ..
+        })
+    ));
+    let mut writer = bounded_encode::ProbeWriter::new();
+    let writer_error = metadata
+        .to_json_writer_with_limits(&mut writer, default_json_encode_limits())
+        .expect_err("writer should reject before emitting bytes");
+    assert!(matches!(writer_error, MetadataWireEncodeError::Budget(_)));
+    assert_eq!(writer.writes, 0);
+    assert_eq!(writer.bytes, bounded_encode::PREFIX);
+
+    let value_limits = MetadataLimits::default()
+        .json_decode()
+        .value_limits()
+        .into_builder()
+        .max_payload_bytes(encoded.len())
+        .build();
+    let widened_decode = MetadataLimits::default()
+        .json_decode()
+        .into_builder()
+        .input_bytes_limit(ResourceLimit::new(JsonResource::InputBytes, encoded.len()))
+        .value_limits(value_limits)
+        .build();
+    let widened_limits = MetadataLimits::builder()
+        .json_decode(widened_decode)
+        .build()
+        .expect("payload-widened limits should be valid");
+    let restored = Metadata::decode_json_slice_with_limits(&encoded, widened_limits)
+        .expect("round trip should succeed when the necessary payload budget is widened");
+    assert_eq!(restored, metadata);
+}

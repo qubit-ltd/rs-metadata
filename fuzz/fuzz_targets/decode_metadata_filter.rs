@@ -52,6 +52,14 @@ fn check(value: MetadataFilter, data: &[u8], base: MetadataLimits, filter: Filte
             JsonResource::InputBytes,
             encoded.len().max(DEFAULT_MAX_JSON_BYTES),
         ))
+        .value_limits(
+            MetadataLimits::default()
+                .json_decode()
+                .value_limits()
+                .into_builder()
+                .max_payload_bytes(encoded.len().max(DEFAULT_MAX_JSON_BYTES))
+                .build(),
+        )
         .build();
     let limits = MetadataLimits::builder()
         .json_decode(decode)

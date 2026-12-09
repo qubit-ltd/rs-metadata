@@ -44,6 +44,14 @@ fn check(value: Metadata, data: &[u8], small: bool) {
             JsonResource::InputBytes,
             encoded.len().max(DEFAULT_MAX_JSON_BYTES),
         ))
+        .value_limits(
+            MetadataLimits::default()
+                .json_decode()
+                .value_limits()
+                .into_builder()
+                .max_payload_bytes(encoded.len().max(DEFAULT_MAX_JSON_BYTES))
+                .build(),
+        )
         .build();
     let limits = MetadataLimits::builder()
         .json_decode(decode)
