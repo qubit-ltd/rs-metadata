@@ -255,16 +255,14 @@ fn test_embedded_json_number_normalization_can_exceed_default_payload_budget() {
     for _ in 0..4 {
         padding.push(format!("\"{}\"", "x".repeat(255_000)));
     }
-    let numbers = std::iter::repeat_n("1e7", 4_096)
-        .collect::<Vec<_>>()
-        .join(",");
-    let payload = format!(
-        r#"{{"padding":[{}],"numbers":[{}]}}"#,
-        padding.join(","),
-        numbers
-    );
-    let input = [r#"{"version":1,"values":{"payload":{"scalar":{"json":"#, &payload, "}}}}"]
-        .concat();
+    let numbers = std::iter::repeat_n("1e7", 4_096).collect::<Vec<_>>().join(",");
+    let payload = format!(r#"{{"padding":[{}],"numbers":[{}]}}"#, padding.join(","), numbers);
+    let input = [
+        r#"{"version":1,"values":{"payload":{"scalar":{"json":"#,
+        &payload,
+        "}}}}",
+    ]
+    .concat();
 
     assert!(input.len() < DEFAULT_MAX_JSON_BYTES);
     let metadata = Metadata::decode_json_slice(input.as_bytes())

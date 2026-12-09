@@ -120,10 +120,8 @@ fn test_materialization_recheck_preserves_later_syntax_coordinates_and_source() 
     for (name, decode) in entries() {
         let actual = decode(duplicate_then_syntax, limits(None)).expect_err("syntax should win");
         let control = decode(syntax_only, limits(None)).expect_err("syntax control should fail");
-        let (
-            MetadataWireDecodeError::Syntax(actual_syntax),
-            MetadataWireDecodeError::Syntax(control_syntax),
-        ) = (&actual, &control)
+        let (MetadataWireDecodeError::Syntax(actual_syntax), MetadataWireDecodeError::Syntax(control_syntax)) =
+            (&actual, &control)
         else {
             panic!("{name}: expected syntax errors, got {actual:?} and {control:?}");
         };
@@ -140,12 +138,8 @@ fn test_materialization_recheck_preserves_later_syntax_coordinates_and_source() 
 
 #[test]
 fn test_materialization_recheck_preserves_later_cumulative_payload_budget() {
-    let padding = std::iter::repeat_n(format!("\"{}\"", "x".repeat(220_000)), 5)
-        .collect::<Vec<_>>();
-    let duplicate_then_payload = format!(
-        r#"{{"version":1,"version":1,"padding":[{}]}}"#,
-        padding.join(",")
-    );
+    let padding = std::iter::repeat_n(format!("\"{}\"", "x".repeat(220_000)), 5).collect::<Vec<_>>();
+    let duplicate_then_payload = format!(r#"{{"version":1,"version":1,"padding":[{}]}}"#, padding.join(","));
     let payload_only = format!(r#"{{"version":1,"padding":[{}]}}"#, padding.join(","));
     assert!(duplicate_then_payload.len() < 2 * 1024 * 1024);
     for (name, decode) in entries() {
@@ -154,11 +148,8 @@ fn test_materialization_recheck_preserves_later_cumulative_payload_budget() {
             limits_with_input_bytes(2 * 1024 * 1024),
         )
         .expect_err("cumulative payload limit should win over an earlier duplicate");
-        let control = decode(
-            payload_only.as_bytes(),
-            limits_with_input_bytes(2 * 1024 * 1024),
-        )
-        .expect_err("payload control should exceed its unchanged payload limit");
+        let control = decode(payload_only.as_bytes(), limits_with_input_bytes(2 * 1024 * 1024))
+            .expect_err("payload control should exceed its unchanged payload limit");
         let (
             MetadataWireDecodeError::Budget(BudgetError::Insufficient {
                 resource: actual_resource,
@@ -177,12 +168,20 @@ fn test_materialization_recheck_preserves_later_cumulative_payload_budget() {
             panic!("{name}: expected payload errors, got {actual:?} and {control:?}");
         };
         assert_eq!(*actual_resource, JsonResource::PayloadBytes, "{name}: resource");
-        assert_eq!(*control_resource, JsonResource::PayloadBytes, "{name}: control resource");
+        assert_eq!(
+            *control_resource,
+            JsonResource::PayloadBytes,
+            "{name}: control resource"
+        );
         assert_eq!(actual_limit, control_limit, "{name}: limit");
         assert_eq!(*actual_limit, 1_048_576, "{name}: default payload limit");
         assert_eq!(actual_requested, control_requested, "{name}: requested amount");
         assert_eq!(*actual_requested, 220_000, "{name}: requested string bytes");
-        assert_eq!(*actual_remaining + 8, *control_remaining, "{name}: duplicate accounting");
+        assert_eq!(
+            *actual_remaining + 8,
+            *control_remaining,
+            "{name}: duplicate accounting"
+        );
         assert!(actual.source().is_some(), "{name}: budget source should be retained");
         assert!(control.source().is_some(), "{name}: control source should be retained");
     }
@@ -272,15 +271,18 @@ fn test_nested_json_values_obey_depth_budget_on_a_small_subprocess_stack() {
             match result {
                 Ok(_) if !filter_rejected => filter_accepted_depth = Some(depth),
                 Err(MetadataWireDecodeError::Budget(BudgetError::LimitExceeded {
-                        resource: JsonResource::Depth,
-                        ..
-                    })) => filter_rejected = true,
+                    resource: JsonResource::Depth,
+                    ..
+                })) => filter_rejected = true,
                 Ok(_) => panic!("filter operand: depth {depth} accepted after a depth rejection"),
                 Err(error) => panic!("filter operand: unexpected depth {depth} result: {error:?}"),
             }
         }
         let filter_accepted_depth = filter_accepted_depth.expect("some filter depths should be accepted");
-        assert!(filter_rejected, "filter operand: larger depths should be budget-rejected");
+        assert!(
+            filter_rejected,
+            "filter operand: larger depths should be budget-rejected"
+        );
         assert!(filter_accepted_depth < 70);
         return;
     }
