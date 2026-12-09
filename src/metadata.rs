@@ -328,9 +328,11 @@ impl Metadata {
     /// caller-provided JSON budgets.
     ///
     /// This performs the same wire-contract, value-preflight, serialization,
-    /// and output-budget checks as [`Self::to_json_vec_with_limits`]
-    /// without retaining the encoded JSON bytes. Use it when validating
-    /// metadata before another operation encodes it.
+    /// and output-budget checks as [`Self::to_json_vec_with_limits`]. Buffer
+    /// capacity is checked as serialization appends bytes; successful
+    /// validation accounts for the complete encoded length. This method does
+    /// not retain the encoded JSON bytes. Use it when validating metadata
+    /// before another operation encodes it.
     ///
     /// # Parameters
     ///
@@ -348,8 +350,10 @@ impl Metadata {
     /// JSON value budgets are checked before output accounting. Incremental
     /// output accounting can report different `BudgetError::Insufficient`
     /// `remaining` and `requested` values than buffered encoding, which
-    /// requests the complete encoded length at once. Output byte limits apply
-    /// to compact encoded JSON.
+    /// requests the complete encoded length at once. Therefore diagnostics
+    /// from a failed incremental check do not necessarily measure the length
+    /// of a complete JSON document. Output byte limits apply to compact encoded
+    /// JSON.
     #[cfg(feature = "json")]
     #[inline]
     pub fn validate_json_with_limits(&self, limits: JsonEncodeLimits) -> Result<(), crate::MetadataWireEncodeError> {

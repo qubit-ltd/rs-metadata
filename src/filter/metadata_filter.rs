@@ -241,7 +241,9 @@ impl MetadataFilter {
     /// `InvalidLimits` for invalid metadata limits, and `Syntax` for empty
     /// input or lexical JSON errors. Shared decoder failures such as invalid
     /// UTF-8, unexpected top-level types, or deserialization failures return
-    /// `Decode`.
+    /// `Decode`. A missing `value` in an `eq` node is a shape-deserialization
+    /// failure and returns `Decode`; a captured AST-limit failure and a later
+    /// `wire.into_filter` conversion failure return `Filter`.
     ///
     /// The complete unique-key source tree is materialized under shared JSON
     /// budgets before the filter seed checks receiver AST and membership
@@ -293,8 +295,11 @@ impl MetadataFilter {
     /// version mismatch, and `InvalidLimits` for invalid metadata limits.
     /// Empty input and lexical JSON errors return `Syntax`; shared decoder
     /// failures such as invalid UTF-8, unexpected top-level types, or other
-    /// deserialization failures return `Decode`. Receiver AST or filter
-    /// contract failures return `Filter` and do not retain source coordinates.
+    /// deserialization failures return `Decode`. In particular, a missing
+    /// `value` in an `eq` node is a shape-deserialization failure. A captured
+    /// AST-limit failure and a later `wire.into_filter` conversion failure
+    /// return `Filter`; these receiver-side failures do not retain source
+    /// coordinates.
     /// Individual JSON strings and embedded value payloads remain bounded by
     /// the outer input-byte limit.
     #[cfg(feature = "json")]

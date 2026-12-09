@@ -808,18 +808,21 @@ transaction boundaries, retries, and compensation for partial output.
 output profile. `MetadataSchema` has the same `to_json_vec*` and
 `to_json_writer*` family when the `schema` feature is enabled. Both metadata and schema bounded encoders return `Domain(MetadataError::WireLimitExceeded { kind, value, maximum })` for V1 wire-limit violations, before checking JSON output budgets. Callers that previously matched `Json` for schema limits should match `Domain` and inspect those fields. Generic Serde serialization returns `S::Error`; bounded JSON serialization failures use `Json`.
 
-The encoder checks value representability and budgets before producing the
+The encoder checks value representability and budgets while producing the
 compact JSON buffer. When a caller only needs to validate metadata and will not
 use the encoded bytes, `Metadata::validate_json_with_limits` performs the same
 wire, value, serialization, and output-budget checks without retaining that
 buffer. This API is available with the `json` feature and requires the same
-explicit `JsonEncodeLimits`; output limits count compact encoded bytes. Because
-validation accounts for output incrementally while Vec encoding checks the full
-buffer length at once, an output-budget `BudgetError::Insufficient` can report
-different `remaining` and `requested` values between the two APIs. Wire-contract
-and JSON value preflight still precede output accounting. The writer API buffers
-the complete output before writing, and a writer failure can leave a prefix at
-the destination.
+explicit `JsonEncodeLimits`; output limits count compact encoded bytes. Buffer
+capacity is checked as serialization appends bytes, and successful validation
+accounts for the complete encoded length. Because validation accounts for
+output incrementally while Vec encoding checks the full buffer length at once,
+a failed incremental check may report different `remaining` and `requested`
+values; its diagnostic does not necessarily measure a complete document's
+length. Wire-contract and JSON value preflight still precede output accounting.
+The writer API buffers and validates the complete output before its first write,
+so budget or serialization failure leaves the external writer untouched. A
+destination I/O failure during the subsequent write can still leave a prefix.
 
 A one-byte budget gives a predictable rejection:
 
@@ -1047,10 +1050,9 @@ values are errors, not `None`.
 - Run `cargo test --all-features` before changing feature-gated behavior.
 - See the [Chinese user guide](user_guide.zh_CN.md) for the same workflow in Simplified Chinese.
 
-## Using a source checkout for JSON metadata
+## Using source checkouts for metadata
 
-When developing against local `rs-metadata` and `rs-json` checkouts, keep them
-at the same checkout level:
+Keep the local repositories as siblings:
 
 ```text
 rust-common/
@@ -1059,38 +1061,49 @@ rust-common/
 └── rs-value/
 ```
 
-If your application directly constructs or names `qubit_value::Value`,
-declare `qubit-value` directly with the compatible `^0.14` constraint:
+For a core-only consumer that directly uses `qubit_value::Value`, use this
+consumer-root `Cargo.toml` configuration. Disabling metadata defaults keeps
+this setup independent of the optional JSON checkout.
 
 ```toml
 [dependencies]
+qubit-metadata = { path = "../rs-metadata", default-features = false }
 qubit-value = "^0.14"
-```
 
-When directly depending on `qubit-value` or naming `qubit-json` types alongside
-local `qubit-metadata`, add the patches to the application's workspace root
-`Cargo.toml` (Cargo ignores patches declared only by dependencies):
-
-```toml
 [patch.crates-io]
-qubit-json = { path = "../rs-json" }
 qubit-value = { path = "../rs-value" }
 ```
 
-Adjust each relative path for the consumer root's location. Use a direct dependency version compatible with metadata (`qubit-json = "^0.13"`), then
-regenerate and review the consumer's `Cargo.lock`, for example with
-`cargo update --manifest-path Cargo.toml -p qubit-json -p qubit-value`. Check
-the resolved source with `cargo metadata --locked --format-version 1`: each
-package should have one package ID, and its `manifest_path` should point into
-the intended sibling checkout. Confirm the checkout revision separately with
-`git -C ../rs-json rev-parse HEAD`.
+This gives `qubit-value ^0.14` one package identity from the sibling `rs-value`
+checkout, so its `Value` can be passed directly to `Metadata`. Synchronize the
+consumer lockfile with `cargo update --manifest-path Cargo.toml -p qubit-value`,
+then inspect `cargo metadata --locked --format-version 1` and confirm the single
+`qubit-value` package ID and `manifest_path` point to `../rs-value/Cargo.toml`.
+Confirm the source revision with `git -C ../rs-value rev-parse HEAD`. No JSON
+package check is needed for this configuration.
 
-Cargo identifies package instances by package name and source. Two packages with
-the same name and version but different sources define distinct Rust types.
-Resolve direct and transitive `qubit-json` dependencies to one shared checkout
-so their public error types interoperate. Keep `qubit-value` on the same checkout
-and package identity used by `qubit-metadata`; preserve any consumer-root
-relative `[patch.crates-io]` entry needed for that resolution. After changing
-patches or dependencies, synchronize the consumer's lockfile and verify with
-`cargo metadata --locked --format-version 1` that each package has the intended
-package ID and `manifest_path`.
+For a consumer that needs JSON APIs and directly names `qubit_json` types, enable
+`json` and patch both sibling packages at the consumer workspace root:
+
+```toml
+[dependencies]
+qubit-metadata = { path = "../rs-metadata", default-features = false, features = ["json"] }
+qubit-value = "^0.14"
+qubit-json = "^0.13"
+
+[patch.crates-io]
+qubit-value = { path = "../rs-value" }
+qubit-json = { path = "../rs-json" }
+```
+
+Synchronize both packages with
+`cargo update --manifest-path Cargo.toml -p qubit-value -p qubit-json`. Then use
+`cargo metadata --locked --format-version 1` to confirm each package has one
+package ID and its `manifest_path` points to the matching sibling checkout. Check
+revisions with `git -C ../rs-value rev-parse HEAD` and
+`git -C ../rs-json rev-parse HEAD`. Cargo identifies package instances by name
+and source: duplicate `qubit-value` identities create incompatible `Value`
+types, while duplicate `qubit-json` identities can prevent public error types
+from interoperating. Keep direct and transitive uses on the same package
+identity. Patches belong to the consumer root; Cargo ignores patches declared
+only by dependencies.

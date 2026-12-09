@@ -718,13 +718,14 @@ fn encode_metadata_file(
 修改 `json_decode` 不会改变输出 profile。启用 `schema` feature 后，`MetadataSchema`
 也提供同一组 `to_json_vec*` 和 `to_json_writer*` 方法。 Metadata 和 schema 的有界编码遇到 V1 wire 限额时都会返回 `Domain(MetadataError::WireLimitExceeded { kind, value, maximum })`，并优先于 JSON 输出预算检查。原先针对 schema 限额匹配 `Json` 的调用方应改为匹配 `Domain` 并读取这些字段。通用 Serde 序列化返回 `S::Error`；有界 JSON 序列化失败归为 `Json`。
 
-编码器会先检查值是否可表示以及预算是否足够，再生成完整的紧凑 JSON 缓冲区。若调用方只需
-校验 metadata，后续不会使用编码字节，可调用 `Metadata::validate_json_with_limits`；它执行相同的
+编码器在生成紧凑 JSON 缓冲区时检查值是否可表示以及预算是否足够。若调用方只需校验
+metadata，后续不会使用编码字节，可调用 `Metadata::validate_json_with_limits`；它执行相同的
 wire、值、序列化和输出预算检查，但不保留该缓冲区。此 API 需要启用 `json` feature，并显式传入
-相同的 `JsonEncodeLimits`；输出限制按紧凑编码后的字节数计算。校验 API 增量记账输出预算，
-而 Vec 编码一次检查完整缓冲区长度，因此两者的 `BudgetError::Insufficient` 可能报告不同的
-`remaining` 和 `requested` 值。wire 契约和 JSON value preflight 仍先于输出记账。writer API 会先
-缓冲完整输出，目标写入失败时仍可能留下部分字节。
+相同的 `JsonEncodeLimits`；输出限制按紧凑编码后的字节数计算。序列化追加字节时会检查缓冲容量；
+成功校验表示完整编码长度已入账。校验 API 增量记账输出预算，而 Vec 编码一次检查完整缓冲区长度，
+因此增量校验失败时的 `remaining` 和 `requested` 可能不同，诊断值不一定表示完整文档长度。
+wire 契约和 JSON value preflight 仍先于输出记账。writer API 会先缓冲并校验完整输出，再进行首次
+外部写入，因此预算或序列化失败不会写入外部 writer；随后的目标 I/O 失败仍可能留下部分字节。
 
 将输出预算设为 1 字节可以稳定观察拒绝结果：
 
@@ -907,9 +908,9 @@ Filter 兼容性检查和已存 metadata 校验的目的不同。前者为构造
 - 修改 feature-gated 行为前运行 `cargo test --all-features`。
 - 查看[英文用户手册](user_guide.md)获取相同流程的英文版本。
 
-## 使用 JSON 元数据源码 checkout
+## 使用 metadata 源码 checkout
 
-开发时同时使用本地 `rs-metadata` 和 `rs-json` checkout，应将两个仓库放在同级目录：
+将本地仓库放在同级目录：
 
 ```text
 rust-common/
@@ -918,32 +919,42 @@ rust-common/
 └── rs-value/
 ```
 
-如果应用直接构造或引用 `qubit_value::Value`，应使用兼容的 `^0.14` 约束声明
-`qubit-value` 直接依赖：
+仅使用核心 API、并直接使用 `qubit_value::Value` 的消费方，可在消费根
+`Cargo.toml` 中这样配置。禁用 metadata 默认 feature 后，此配置不依赖可选 JSON checkout。
 
 ```toml
 [dependencies]
+qubit-metadata = { path = "../rs-metadata", default-features = false }
 qubit-value = "^0.14"
-```
 
-直接依赖 `qubit-value` 或在使用本地 `qubit-metadata` 时引用 `qubit-json` 类型，
-都应在应用的 workspace 根 `Cargo.toml` 中添加 patch（Cargo 不会采用依赖项自身声明的 patch）：
-
-```toml
 [patch.crates-io]
-qubit-json = { path = "../rs-json" }
 qubit-value = { path = "../rs-value" }
 ```
 
-根据消费根目录调整两个相对路径。直接依赖的版本需与 metadata 兼容（`qubit-json = "^0.13"`），
-随后重新生成并检查消费方的 `Cargo.lock`，例如执行
-`cargo update --manifest-path Cargo.toml -p qubit-json -p qubit-value`。使用
-`cargo metadata --locked --format-version 1` 检查解析结果：每个 package 应只有一个
-package ID，且 `manifest_path` 应指向预期的同级 checkout。
-再通过 `git -C ../rs-json rev-parse HEAD` 单独核对 checkout 提交。
+这会让 `qubit-value ^0.14` 唯一解析到同级 `rs-value` checkout，其 `Value` 可直接传给
+`Metadata`。用 `cargo update --manifest-path Cargo.toml -p qubit-value` 同步消费方锁文件，
+再检查 `cargo metadata --locked --format-version 1`，确认只有一个 `qubit-value` package ID，且
+`manifest_path` 指向 `../rs-value/Cargo.toml`。用 `git -C ../rs-value rev-parse HEAD` 核对源码提交。
+此配置无需检查 JSON 包。
 
-Cargo 根据包名和来源共同识别包实例。相同包名和版本、但来源不同的 package 会定义不同的
-Rust 类型。应将直接和传递的 `qubit-json` 依赖统一解析到同一 checkout，使公开错误类型互通。
-`qubit-value` 也应使用与 `qubit-metadata` 相同的 checkout 和 package identity；保留消费方根目录
-所需的相对 `[patch.crates-io]` 配置。修改 patch 或依赖后，同步消费方 lockfile，并用
-`cargo metadata --locked --format-version 1` 检查 package ID 和 `manifest_path` 均指向预期来源。
+需要 JSON API 并直接使用 `qubit_json` 类型时，启用 `json`，并在消费方 workspace 根 patch
+两个同级包：
+
+```toml
+[dependencies]
+qubit-metadata = { path = "../rs-metadata", default-features = false, features = ["json"] }
+qubit-value = "^0.14"
+qubit-json = "^0.13"
+
+[patch.crates-io]
+qubit-value = { path = "../rs-value" }
+qubit-json = { path = "../rs-json" }
+```
+
+运行 `cargo update --manifest-path Cargo.toml -p qubit-value -p qubit-json` 同步两个包，
+再用 `cargo metadata --locked --format-version 1` 确认每个包只有一个 package ID，且
+`manifest_path` 指向对应同级 checkout。通过 `git -C ../rs-value rev-parse HEAD` 和
+`git -C ../rs-json rev-parse HEAD` 核对源码提交。Cargo 按包名和来源识别 package identity：
+重复的 `qubit-value` identity 会产生不兼容的 `Value` 类型；重复的 `qubit-json` identity
+可能导致公开错误类型无法互操作。直接依赖和传递依赖应使用相同 identity。Patch 必须放在
+消费方根目录，Cargo 不会采用依赖项自身声明的 patch。

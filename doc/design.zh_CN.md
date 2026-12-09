@@ -33,8 +33,9 @@ I/O 出错时仍可能已经写出部分字节。writer API 不会调用 `flush`
 已存在的、带声明类型但没有具体值的字段。`MetadataSchema` 区分 required 和 optional 字段，
 并按具体 `DataType` 校验已存值。`MetadataFilter` 根据 metadata 计算 `FilterExpression`。
 接收端 limits 属于运行时策略，用于限制 filter 构造和解码，但不会序列化。
-`MetadataFilter` 对 expression、匹配选项和 limits 派生 `PartialEq`，因此 limits 不同的
-filter 不一定相等。该类型不承诺实现 `Hash`。
+`MetadataFilter` 将其存为 `Transient<FilterLimits>`，因此接收端 limits 既不参与派生的
+`PartialEq`，也不会写入 V1。相同 expression 在不同接收端 limits 下反序列化后仍相等；若
+应用需要比较接收策略，应另行读取并比较 `limits()`。该类型不承诺实现 `Hash`。
 
 `get`、`get_ref`、`get_optional` 和 `get_or` 使用值层的类型契约严格读取，全部返回
 `MetadataResult`；可选读取只吸收缺失，不隐藏类型不匹配。借用读取不克隆载荷。
