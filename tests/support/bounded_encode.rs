@@ -79,10 +79,33 @@ pub fn check(
     canonical: &[u8],
     caps: impl IntoIterator<Item = usize>,
     vec_encode: impl Fn(JsonEncodeLimits) -> Result<Vec<u8>, MetadataWireEncodeError>,
+    writer_encode: impl FnMut(&mut ProbeWriter, JsonEncodeLimits) -> Result<(), MetadataWireEncodeError>,
+) {
+    check_with_limits(
+        canonical,
+        caps,
+        default_json_encode_limits(),
+        vec_encode,
+        writer_encode,
+    );
+}
+
+pub fn check_with_limits(
+    canonical: &[u8],
+    caps: impl IntoIterator<Item = usize>,
+    output_limits: JsonEncodeLimits,
+    vec_encode: impl Fn(JsonEncodeLimits) -> Result<Vec<u8>, MetadataWireEncodeError>,
     mut writer_encode: impl FnMut(&mut ProbeWriter, JsonEncodeLimits) -> Result<(), MetadataWireEncodeError>,
 ) {
+    check_one(
+        canonical,
+        None,
+        default_json_encode_limits(),
+        &vec_encode,
+        &mut writer_encode,
+    );
     for cap in caps {
-        let limits = default_json_encode_limits()
+        let limits = output_limits
             .into_builder()
             .output_bytes_limit(ResourceLimit::new(JsonResource::OutputBytes, cap))
             .build();
@@ -90,7 +113,7 @@ pub fn check(
     }
     if canonical.len() > 1 {
         let below = canonical.len() - 1;
-        let limits = default_json_encode_limits()
+        let limits = output_limits
             .into_builder()
             .output_bytes_limit(ResourceLimit::new(JsonResource::OutputBytes, below))
             .build();
@@ -110,7 +133,7 @@ pub fn check(
         assert_eq!(writer.writes, 0);
         assert_eq!(writer.bytes, PREFIX);
 
-        let limits = default_json_encode_limits()
+        let limits = output_limits
             .into_builder()
             .output_bytes_limit(ResourceLimit::new(JsonResource::OutputBytes, canonical.len()))
             .build();
