@@ -11,6 +11,7 @@
 mod shared;
 
 pub use shared::caps;
+pub use shared::check;
 pub use shared::check_validation;
 pub use shared::check_with_payload_limit;
 
