@@ -128,6 +128,42 @@
       "features": [
         "url"
       ]
+    },
+    {
+      "name": "filter-benchmark-check",
+      "commands": [
+        "check"
+      ],
+      "defaultFeatures": false,
+      "features": [
+        "filter"
+      ],
+      "benchTargets": [
+        "metadata_benchmarks"
+      ]
+    },
+    {
+      "name": "schema-benchmark-check",
+      "commands": [
+        "check"
+      ],
+      "defaultFeatures": false,
+      "features": [
+        "schema"
+      ],
+      "benchTargets": [
+        "metadata_benchmarks"
+      ]
+    },
+    {
+      "name": "json-source-identity",
+      "commands": [
+        "test"
+      ],
+      "manifestPath": "tests/fixtures/json-source-consumer/Cargo.toml",
+      "testTargets": [
+        "json_source_identity_tests"
+      ]
     }
   ]
 }

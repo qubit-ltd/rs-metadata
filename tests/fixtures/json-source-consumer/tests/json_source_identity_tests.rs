@@ -14,7 +14,8 @@ use qubit_json::decode::JsonSyntaxError;
 use qubit_metadata::Metadata;
 use qubit_metadata::MetadataWireDecodeError;
 
-fn main() {
+#[test]
+fn test_json_errors_keep_the_shared_source_identity() {
     let direct_error: JsonDecodeError<JsonResource> = JsonDecoder::<JsonResource>::unlimited()
         .decode_value_str("{")
         .expect_err("invalid JSON must fail");
