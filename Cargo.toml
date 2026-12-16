@@ -60,10 +60,10 @@ all = ["schema", "time", "big-number", "url", "json"]
 serde = { version = "^1.0", features = ["derive"] }
 serde_json = { version = "^1.0", optional = true }
 
-qubit-utils = { version = "^0.3", optional = true }
-qubit-budget = { version = "^0.10", optional = true }
+qubit-utils = { version = "^0.4", optional = true }
+qubit-budget = { version = "^0.11", optional = true }
 qubit-datatype = { version = "^0.16", default-features = false, features = ["converter"] }
-qubit-json = { version = "^0.13", optional = true }
+qubit-json = { version = "^0.14", optional = true }
 qubit-redact = { version = "^0.11", default-features = false }
 qubit-value = { version = "^0.14", "default-features" = false, "features" = ["converter", "redact"] }
 stacker = "^0.1"
