@@ -2,12 +2,11 @@
 name = "qubit-metadata"
 version = "0.8.0"
 edition = "2024"
-rust-version = "1.94"
+rust-version = "1.100.1"
 authors = ["Haixing Hu <starfish.hu@gmail.com>"]
 license = "Apache-2.0"
 repository = "https://github.com/qubit-ltd/rs-metadata"
 description = "Type-safe metadata model with schemas and composable filters"
-homepage = "https://github.com/qubit-ltd/rs-metadata"
 documentation = "https://docs.rs/qubit-metadata"
 readme = "README.md"
 keywords = ["metadata", "schema", "qubit", "serde", "filter"]
@@ -62,9 +61,9 @@ serde_json = { version = "^1.0", optional = true }
 
 qubit-utils = { version = "^0.4", optional = true }
 qubit-budget = { version = "^0.11", optional = true }
-qubit-datatype = { version = "^0.16", default-features = false, features = ["converter"] }
+qubit-datatype = { version = "^0.17", default-features = false, features = ["converter"] }
 qubit-json = { version = "^0.14", optional = true }
-qubit-redact = { version = "^0.11", default-features = false }
+qubit-redact = { version = "^0.12", default-features = false }
 qubit-value = { version = "^0.14", "default-features" = false, "features" = ["converter", "redact"] }
 stacker = "^0.1"
 
@@ -98,7 +97,3 @@ codegen-units = 1
 opt-level = 3
 lto = true
 codegen-units = 1
-
-# Resolve downstream `qubit-json` dependencies to the same sibling candidate.
-[patch.crates-io]
-qubit-json = { path = "../rs-json" }
