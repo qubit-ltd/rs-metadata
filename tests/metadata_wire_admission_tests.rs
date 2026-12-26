@@ -36,6 +36,10 @@ fn completion_marker(test: &str, parameters: &str) -> String {
     format!("RS_METADATA_CHILD_COMPLETE:{test}:{parameters}")
 }
 
+fn output_contains_marker(stdout: &str, marker: &str) -> bool {
+    stdout.lines().any(|line| line.contains(marker))
+}
+
 fn validate_child_output(output: &Output, expected_markers: &[String]) -> Result<(), String> {
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -46,9 +50,10 @@ fn validate_child_output(output: &Output, expected_markers: &[String]) -> Result
         ));
     }
     for marker in expected_markers {
-        if !stdout.lines().any(|line| line == marker) {
+        if !output_contains_marker(&stdout, marker) {
             return Err(format!(
-                "child exited successfully without completion marker {marker:?}; stdout: {stdout}; stderr: {stderr}"
+                "child exited successfully without completion marker {marker:?}; stdout lines: {:?}; stderr: {stderr}",
+                stdout.lines().collect::<Vec<_>>()
             ));
         }
     }
@@ -60,6 +65,14 @@ fn validate_child_output(output: &Output, expected_markers: &[String]) -> Result
         println!("{line}");
     }
     Ok(())
+}
+
+#[test]
+fn test_completion_marker_is_recognized_after_libtest_output_prefix() {
+    let marker = completion_marker("test_child", "depth=3000");
+    let stdout = format!("test test_child ... {marker}\nok\n");
+
+    assert!(output_contains_marker(&stdout, &marker));
 }
 
 fn run_small_stack_child(
