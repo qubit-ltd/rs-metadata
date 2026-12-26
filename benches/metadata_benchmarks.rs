@@ -368,7 +368,8 @@ fn benchmark_public_expression_composition(criterion: &mut Criterion) {
             });
         }
 
-        // A 255-condition AND already uses all 256 nodes, so NOT must stop at 254.
+        // A 255-condition AND already uses all 256 nodes, so NOT must stop at
+        // 254.
         let not_count = condition_count.min(254);
         let mut not_items = leaves.iter().take(not_count).cloned();
         let not_first = not_items.next().expect("nonempty benchmark input");
