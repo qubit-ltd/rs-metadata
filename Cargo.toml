@@ -1,6 +1,6 @@
 [package]
 name = "qubit-metadata"
-version = "0.8.0"
+version = "0.8.1"
 edition = "2024"
 rust-version = "1.100.1"
 authors = ["Haixing Hu <starfish.hu@gmail.com>"]
@@ -26,10 +26,6 @@ include = [
 
 [workspace]
 exclude = ["fuzz", "tests/fixtures/json-source-consumer"]
-
-[workspace.metadata.rs-infra.path-dependencies."../rs-value"]
-git = "https://github.com/qubit-ltd/rs-value.git"
-branch = "dev-starfish"
 
 [lib]
 name = "qubit_metadata"
@@ -58,6 +54,7 @@ all = ["schema", "time", "big-number", "url", "json"]
 [dependencies]
 serde = { version = "^1.0", features = ["derive"] }
 serde_json = { version = "^1.0", optional = true }
+stacker = "^0.1"
 
 qubit-utils = { version = "^0.4", optional = true }
 qubit-budget = { version = "^0.11", optional = true }
@@ -65,7 +62,6 @@ qubit-datatype = { version = "^0.17", default-features = false, features = ["con
 qubit-json = { version = "^0.14", optional = true }
 qubit-redact = { version = "^0.12", default-features = false }
 qubit-value = { version = "^0.14", "default-features" = false, "features" = ["converter", "redact"] }
-stacker = "^0.1"
 
 [dev-dependencies]
 criterion = { version = "^0.8", default-features = false }
