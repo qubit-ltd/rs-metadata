@@ -147,6 +147,8 @@ dependencies = [
 [[package]]
 name = "qubit-json"
 version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "90971f7f70f6a2eb4288067dc1acbbc72d7081360f07c3cfe99db85c687d6124"
 dependencies = [
  "qubit-budget",
  "qubit-io",

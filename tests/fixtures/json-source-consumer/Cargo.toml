@@ -8,6 +8,3 @@ publish = false
 qubit-metadata = { path = "../../..", features = ["json"] , version = "^0.8" }
 qubit-json = "^0.14"
 qubit-budget = { version = "^0.11", features = ["json"] }
-
-[patch.crates-io]
-qubit-json = { path = "../../../../rs-json" }
