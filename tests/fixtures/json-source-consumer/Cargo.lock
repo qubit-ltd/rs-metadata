@@ -160,7 +160,7 @@ dependencies = [
 
 [[package]]
 name = "qubit-metadata"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "qubit-budget",
  "qubit-datatype",
@@ -174,9 +174,9 @@ dependencies = [
 
 [[package]]
 name = "qubit-redact"
-version = "0.12.1"
+version = "0.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "02d8952af54fc013167fdc4fa5e734f04b2482f431595efc35c8ce3532fe72bc"
+checksum = "8e752fdbe59fc53015a03a132de51002ee6981ac52cda10f1a08ea9213642743"
 dependencies = [
  "qubit-atomic",
  "qubit-budget",
@@ -193,9 +193,9 @@ checksum = "724c1ec67e0d4dd487bf5bcd9691bfbbfaedbe94f63fb0a64bb28e46aa87f584"
 
 [[package]]
 name = "qubit-value"
-version = "0.14.1"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9f9cc6d17aa23891e3048bc1660c9cdc07d5db39d95f46475597ecd8f0dbf699"
+checksum = "f3a3c25f945e0b73c137495e3ad9ea48ed5d726992bef6f6ebe3d9d55557ff57"
 dependencies = [
  "qubit-budget",
  "qubit-datatype",
