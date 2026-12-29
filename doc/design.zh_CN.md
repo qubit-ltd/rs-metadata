@@ -2,7 +2,7 @@
 
 [English design](design.md) · [中文用户手册](user_guide.zh_CN.md) · [中文 README](../README.zh_CN.md)
 
-本文记录 `qubit-metadata` 0.8 的稳定设计边界，供集成方参考；内容描述长期不变量，
+本文记录 `qubit-metadata` ^0.9 的稳定设计边界，供集成方参考；内容描述长期不变量，
 不记录实现过程。
 
 ## 目标与非目标

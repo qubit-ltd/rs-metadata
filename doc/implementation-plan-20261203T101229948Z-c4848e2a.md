@@ -41,7 +41,7 @@ flowchart TD
 ## B · META-JSON-SOURCE-IDENTITY
 
 - [ ] 对照根 `Cargo.toml:57,93–94` 和 `src/metadata_wire_decode_error.rs` 的 `Syntax`、`Decode`、`From<JsonDecodeError<_>>` 与 `Error::source`。在临时独立消费者保留直接引用 `qubit-json` 的最小复现。对同一候选按是否有消费根 patch 对照来源图和 `From` 编译结果，记录已复现的双来源及单来源修复。依赖使用固定 checkout 和本机已有缓存。
-- [ ] 在 `.infra/tests/json-source-consumer/` 建立一个独立 Cargo 根，将 `qubit-metadata` 以 `^0.8`、相对路径 `../../..` 和 `json` feature 引入，直接声明适用的 `qubit-json ^0.12`，并在该消费根将 `qubit-json` patch 到 `../../../../rs-json`。锁定这个 fixture。样本用直接导入的共享错误类型执行公开 `From`，匹配 `Syntax`、`Decode` 的载荷类型，验证 `Decode` 的来源链可下转为同一依赖身份。可通过词法错误和无效 UTF-8 取得两类错误。仅引入该样本所需依赖。
+- [ ] 在 `.infra/tests/json-source-consumer/` 建立一个独立 Cargo 根，将 `qubit-metadata` 以 `^0.9`、相对路径 `../../..` 和 `json` feature 引入，直接声明适用的 `qubit-json ^0.12`，并在该消费根将 `qubit-json` patch 到 `../../../../rs-json`。锁定这个 fixture。样本用直接导入的共享错误类型执行公开 `From`，匹配 `Syntax`、`Decode` 的载荷类型，验证 `Decode` 的来源链可下转为同一依赖身份。可通过词法错误和无效 UTF-8 取得两类错误。仅引入该样本所需依赖。
 - [ ] 将 `cargo run --locked --manifest-path` 的 fixture 命令接入 `.infra/project-ci-check.local.sh`，放在现有消费者、Clippy 与 benchmark 之后。同步 `.infra/tests/project-ci-check-tests.sh` 的调用总数、最后一个命令和失败断言，并更新 `.infra/release-check.md` 的项目 hook 说明。维持前 21 个调用的顺序、原有故障短路和独立发布路由。
 - [ ] 在两份 `doc/user_guide*.md` 添一段独立的源码候选接入说明。给出同级 checkout 布局、消费根相对 patch、锁同步及 `cargo metadata` 核对方法。解释两个同版本包源的类型不互通，已采用路径版的调用方使用同一来源即可保持公开签名和错误处理。记录 `rs-task` 主清单与七个独立 fixture 的已知影响，当前旧 pin 无需调整。
 - [ ] **关闭条件**。在固定源码候选上，fixture 的 `cargo metadata --locked --format-version 1` 仅返回一个 `qubit-json` 包 ID，实际包路径与 `rs-json` 的登记 SHA 一致。其锁定运行验证 `From`、`Syntax`、`Decode` 与 source downcast。真实 hook 可运行该 fixture，mock 通过，原门禁保留。另行采纳下游迁移时，才在纳入的根核对锁和源码准备，并按依赖先于使用方的顺序交付。

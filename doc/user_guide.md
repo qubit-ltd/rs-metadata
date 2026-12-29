@@ -2,7 +2,7 @@
 
 [中文用户手册](user_guide.zh_CN.md) · [README](../README.md) · [API documentation](https://docs.rs/qubit-metadata)
 
-This guide targets `qubit-metadata` 0.8 and Rust 1.94 or later. It is for
+This guide targets `qubit-metadata` ^0.9 and Rust 1.94 or later. It is for
 Rust developers who need to attach typed, queryable metadata to records,
 messages, or document chunks without coupling the metadata model to a storage
 provider.
@@ -45,7 +45,7 @@ For the core metadata API (the crate's default feature set is core-only):
 <!-- core-dependencies:start -->
 ```toml
 [dependencies]
-qubit-metadata = "0.8"
+qubit-metadata = "^0.9"
 ```
 <!-- core-dependencies:end -->
 
@@ -66,9 +66,9 @@ pub fn main() -> qubit_metadata::MetadataResult<()> {
 <!-- installation-dependencies:start -->
 ```toml
 [dependencies]
-qubit-metadata = { version = "0.8", features = ["schema", "json"] }
+qubit-metadata = { version = "^0.9", features = ["schema", "json"] }
 qubit-datatype = "0.16"
-qubit-value = "0.14"
+qubit-value = "^0.15"
 ```
 <!-- installation-dependencies:end -->
 
@@ -100,7 +100,7 @@ through the unchanged V1 envelope:
 
 ```toml
 [dependencies]
-qubit-metadata = { version = "^0.8", features = ["time", "json"] }
+qubit-metadata = { version = "^0.9", features = ["time", "json"] }
 time = { version = "^0.3", default-features = false, features = ["std"] }
 ```
 
@@ -129,7 +129,7 @@ For an explicit metadata-only declaration, disable default features:
 
 ```toml
 [dependencies]
-qubit-metadata = { version = "0.8", default-features = false }
+qubit-metadata = { version = "^0.9", default-features = false }
 ```
 
 This is equivalent to the core-only default today and documents the intended
@@ -496,7 +496,7 @@ after semantic filtering as required by the application.
 <!-- filter-dependencies:start -->
 ```toml
 [dependencies]
-qubit-metadata = { version = "0.8", features = ["filter"] }
+qubit-metadata = { version = "^0.9", features = ["filter"] }
 ```
 <!-- filter-dependencies:end -->
 
@@ -536,7 +536,7 @@ JSON input:
 <!-- bounded-json-decode-dependencies:start -->
 ```toml
 [dependencies]
-qubit-metadata = { version = "0.8", features = ["json"] }
+qubit-metadata = { version = "^0.9", features = ["json"] }
 ```
 <!-- bounded-json-decode-dependencies:end -->
 
@@ -675,7 +675,7 @@ and bytes.
 <!-- budget-json-dependencies:start -->
 ```toml
 [dependencies]
-qubit-metadata = { version = "0.8", features = ["json"] }
+qubit-metadata = { version = "^0.9", features = ["json"] }
 qubit-budget = { version = "0.10", features = ["json"] }
 ```
 <!-- budget-json-dependencies:end -->
@@ -723,7 +723,7 @@ wire bytes:
 
 ```toml
 [dependencies]
-qubit-metadata = { version = "0.8", features = ["json"] }
+qubit-metadata = { version = "^0.9", features = ["json"] }
 qubit-budget = { version = "0.10", features = ["json"] }
 ```
 
@@ -864,7 +864,7 @@ failure writes no bytes; a destination I/O failure can still leave a prefix.
 <!-- filter-json-dependencies:start -->
 ```toml
 [dependencies]
-qubit-metadata = { version = "0.8", features = ["json", "filter"] }
+qubit-metadata = { version = "^0.9", features = ["json", "filter"] }
 ```
 <!-- filter-json-dependencies:end -->
 
@@ -1074,13 +1074,13 @@ metadata defaults keeps this setup independent of the optional JSON checkout.
 ```toml
 [dependencies]
 qubit-metadata = { path = "../rs-metadata", default-features = false }
-qubit-value = "^0.14"
+qubit-value = "^0.15"
 
 [patch.crates-io]
 qubit-value = { path = "../rs-value" }
 ```
 
-This gives `qubit-value ^0.14` one package identity from the sibling `rs-value`
+This gives `qubit-value ^0.15` one package identity from the sibling `rs-value`
 checkout, so its `Value` can be passed directly to `Metadata`. Synchronize the
 consumer lockfile with `cargo update --manifest-path Cargo.toml -p qubit-value`,
 then inspect `cargo metadata --locked --format-version 1` and confirm the single
@@ -1094,7 +1094,7 @@ For a consumer that needs JSON APIs and directly names `qubit_json` types, enabl
 ```toml
 [dependencies]
 qubit-metadata = { path = "../rs-metadata", default-features = false, features = ["json"] }
-qubit-value = "^0.14"
+qubit-value = "^0.15"
 qubit-json = "^0.13"
 
 [patch.crates-io]

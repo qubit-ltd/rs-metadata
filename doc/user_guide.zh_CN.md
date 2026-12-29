@@ -2,7 +2,7 @@
 
 [English User Guide](user_guide.md) · [README](../README.zh_CN.md) · [API 文档](https://docs.rs/qubit-metadata)
 
-本手册面向使用 `qubit-metadata` 0.8 和 Rust 1.94 及以上版本的 Rust 开发者。它适合
+本手册面向使用 `qubit-metadata` ^0.9 和 Rust 1.94 及以上版本的 Rust 开发者。它适合
 需要给记录、消息或文档分片附加可类型化、可查询 metadata，同时又不希望把 metadata
 模型绑定到某个存储 provider 的场景。
 
@@ -41,7 +41,7 @@ Metadata -> MetadataSchema -> 已存值校验
 <!-- core-dependencies:start -->
 ```toml
 [dependencies]
-qubit-metadata = "0.8"
+qubit-metadata = "^0.9"
 ```
 <!-- core-dependencies:end -->
 
@@ -62,9 +62,9 @@ pub fn main() -> qubit_metadata::MetadataResult<()> {
 <!-- installation-dependencies:start -->
 ```toml
 [dependencies]
-qubit-metadata = { version = "0.8", features = ["schema", "json"] }
+qubit-metadata = { version = "^0.9", features = ["schema", "json"] }
 qubit-datatype = "0.16"
-qubit-value = "0.14"
+qubit-value = "^0.15"
 ```
 <!-- installation-dependencies:end -->
 
@@ -92,7 +92,7 @@ metadata，并通过保持不变的 V1 envelope 完成往返：
 
 ```toml
 [dependencies]
-qubit-metadata = { version = "^0.8", features = ["time", "json"] }
+qubit-metadata = { version = "^0.9", features = ["time", "json"] }
 time = { version = "^0.3", default-features = false, features = ["std"] }
 ```
 
@@ -121,7 +121,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ```toml
 [dependencies]
-qubit-metadata = { version = "0.8", default-features = false }
+qubit-metadata = { version = "^0.9", default-features = false }
 ```
 
 这与当前核心功能默认配置等价，同时能明确记录应用自身的 feature 边界。
@@ -432,7 +432,7 @@ unset 值不算存在。membership 必须保留不可比较候选、确定匹配
 <!-- filter-dependencies:start -->
 ```toml
 [dependencies]
-qubit-metadata = { version = "0.8", features = ["filter"] }
+qubit-metadata = { version = "^0.9", features = ["filter"] }
 ```
 <!-- filter-dependencies:end -->
 
@@ -471,7 +471,7 @@ pub fn main() -> qubit_metadata::MetadataResult<()> {
 <!-- bounded-json-decode-dependencies:start -->
 ```toml
 [dependencies]
-qubit-metadata = { version = "0.8", features = ["json"] }
+qubit-metadata = { version = "^0.9", features = ["json"] }
 ```
 <!-- bounded-json-decode-dependencies:end -->
 
@@ -593,7 +593,7 @@ Filter limits 是接收端瞬态策略，不会被序列化。单个 JSON
 <!-- budget-json-dependencies:start -->
 ```toml
 [dependencies]
-qubit-metadata = { version = "0.8", features = ["json"] }
+qubit-metadata = { version = "^0.9", features = ["json"] }
 qubit-budget = { version = "0.10", features = ["json"] }
 ```
 <!-- budget-json-dependencies:end -->
@@ -639,7 +639,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ```toml
 [dependencies]
-qubit-metadata = { version = "0.8", features = ["json"] }
+qubit-metadata = { version = "^0.9", features = ["json"] }
 qubit-budget = { version = "0.10", features = ["json"] }
 ```
 
@@ -758,7 +758,7 @@ wire 契约错误使用 `Domain(MetadataError::WireLimitExceeded { kind, value, 
 <!-- filter-json-dependencies:start -->
 ```toml
 [dependencies]
-qubit-metadata = { version = "0.8", features = ["json", "filter"] }
+qubit-metadata = { version = "^0.9", features = ["json", "filter"] }
 ```
 <!-- filter-json-dependencies:end -->
 
@@ -929,13 +929,13 @@ feature 后，此配置不依赖可选 JSON checkout。
 ```toml
 [dependencies]
 qubit-metadata = { path = "../rs-metadata", default-features = false }
-qubit-value = "^0.14"
+qubit-value = "^0.15"
 
 [patch.crates-io]
 qubit-value = { path = "../rs-value" }
 ```
 
-这会让 `qubit-value ^0.14` 唯一解析到同级 `rs-value` checkout，其 `Value` 可直接传给
+这会让 `qubit-value ^0.15` 唯一解析到同级 `rs-value` checkout，其 `Value` 可直接传给
 `Metadata`。用 `cargo update --manifest-path Cargo.toml -p qubit-value` 同步消费方锁文件，
 再检查 `cargo metadata --locked --format-version 1`，确认只有一个 `qubit-value` package ID，且
 `manifest_path` 指向 `../rs-value/Cargo.toml`。用 `git -C ../rs-value rev-parse HEAD` 核对源码提交。
@@ -947,7 +947,7 @@ qubit-value = { path = "../rs-value" }
 ```toml
 [dependencies]
 qubit-metadata = { path = "../rs-metadata", default-features = false, features = ["json"] }
-qubit-value = "^0.14"
+qubit-value = "^0.15"
 qubit-json = "^0.13"
 
 [patch.crates-io]

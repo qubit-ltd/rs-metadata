@@ -107,6 +107,17 @@ fn test_user_guide_domain_limits_example() -> Result<(), MetadataWireDecodeError
 #[cfg(feature = "json")]
 #[test]
 fn test_user_guide_bounded_decode_source_matches() {
+    let package_version = env!("CARGO_PKG_VERSION");
+    let mut version_parts = package_version.split('.');
+    let major = version_parts
+        .next()
+        .expect("Cargo package version has a major component");
+    let minor = version_parts
+        .next()
+        .expect("Cargo package version has a minor component");
+    let metadata_json_dependency =
+        format!("qubit-metadata = {{ version = \"^{major}.{minor}\", features = [\"json\"] }}");
+
     for (name, document) in [
         ("English README", include_str!("../README.md")),
         ("Chinese README", include_str!("../README.zh_CN.md")),
@@ -114,7 +125,7 @@ fn test_user_guide_bounded_decode_source_matches() {
         ("Chinese guide", include_str!("../doc/user_guide.zh_CN.md")),
     ] {
         assert!(
-            document.contains("qubit-metadata = { version = \"0.8\", features = [\"json\"] }"),
+            document.contains(&metadata_json_dependency),
             "{name}: metadata json dependency"
         );
         if name.contains("README") {

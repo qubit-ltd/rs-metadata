@@ -2,7 +2,7 @@
 
 [中文设计文档](design.zh_CN.md) · [User guide](user_guide.md) · [README](../README.md)
 
-This document records the stable design boundaries of `qubit-metadata` 0.8.
+This document records the stable design boundaries of `qubit-metadata` ^0.9.
 It describes invariants for integrations, not implementation history.
 
 ## Goals and non-goals
