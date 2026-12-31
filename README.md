@@ -50,7 +50,7 @@ provider or domain model.
 
 ```toml
 [dependencies]
-qubit-metadata = "^0.9"
+qubit-metadata = "^0.10"
 ```
 
 The default feature set provides the core metadata container only. Enable
@@ -58,7 +58,7 @@ The default feature set provides the core metadata container only. Enable
 
 ```toml
 [dependencies]
-qubit-metadata = { version = "^0.9", features = ["schema"] }
+qubit-metadata = { version = "^0.10", features = ["schema"] }
 qubit-datatype = "0.16"
 ```
 
@@ -109,7 +109,7 @@ The JSON round-trip example needs this dependency:
 <!-- readme-json-dependencies:start -->
 ```toml
 [dependencies]
-qubit-metadata = { version = "^0.9", features = ["json"] }
+qubit-metadata = { version = "^0.10", features = ["json"] }
 ```
 <!-- readme-json-dependencies:end -->
 
